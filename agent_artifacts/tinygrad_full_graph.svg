@@ -1,0 +1,111 @@
+<svg width="1120" height="750" viewBox="0 0 1120 750" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1120" height="750" fill="#090d11"/>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#ff7b72"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d29922"/>
+    </marker>
+  </defs>
+
+  <rect x="10" y="10" width="695" height="730" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1.2"/>
+  <text x="26" y="29" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="13" font-weight="bold">A. Lazy Tensor &amp; UOp Graph (Steps 1–4)</text>
+
+  <rect x="720" y="10" width="390" height="730" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1.2"/>
+  <text x="736" y="29" fill="#39c5cf" font-family="ui-monospace, monospace" font-size="13" font-weight="bold">B. Rangeified Fused Kernel (Step 5)</text>
+
+  <!-- Edges Panel A -->
+  <line x1="215" y1="621" x2="115" y2="672" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="215" y1="621" x2="290" y2="672" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="495" y1="621" x2="465" y2="672" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="495" y1="621" x2="625" y2="672" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="116" y1="600" x2="133.5" y2="600" stroke="#ff7b72" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arr-red)"/>
+  <line x1="592" y1="600" x2="576.5" y2="600" stroke="#ff7b72" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arr-red)"/>
+  <line x1="495" y1="526" x2="495" y2="577" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="330" y1="436" x2="215" y2="577" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="330" y1="436" x2="495" y2="482" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="390" y1="346" x2="330" y2="392" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="390" y1="346" x2="545" y2="392" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="220" y1="325" x2="298.5" y2="325" stroke="#ff7b72" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arr-red)"/>
+  <line x1="390" y1="271" x2="390" y2="302" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="390" y1="193" x2="390" y2="227" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="535" y1="172" x2="491.5" y2="172" stroke="#ff7b72" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arr-red)"/>
+  <line x1="280" y1="133" x2="145" y2="149" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="280" y1="133" x2="390" y2="149" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="160" y1="79" x2="145" y2="149" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="160" y1="79" x2="280" y2="89" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="347.5" y1="58" x2="239" y2="58" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Edges Panel B -->
+  <line x1="820" y1="601" x2="825" y2="672" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="820" y1="601" x2="1015" y2="672" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="1015" y1="601" x2="825" y2="672" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="1015" y1="601" x2="1015" y2="672" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="920" y1="496" x2="820" y2="557" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="920" y1="496" x2="1015" y2="557" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="920" y1="406" x2="920" y2="452" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="920" y1="316" x2="920" y2="362" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="902.5" y1="212" x2="884" y2="212" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="985" y1="233" x2="920" y2="272" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="920" y1="153" x2="985" y2="189" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="920" y1="79" x2="920" y2="109" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Special Transition & Substitution Arcs -->
+  <path d="M 605 193 C 480 220, 270 220, 145 195" fill="none" stroke="#3fb950" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr-green)"/>
+  <text x="270" y="220" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="10.5">_apply_map_to_tensors: out.uop = BUFFER #2</text>
+
+  <path d="M 513 58 L 770 58" fill="none" stroke="#d29922" stroke-width="2.2" stroke-dasharray="6,4" marker-end="url(#arr-orange)"/>
+  <text x="642" y="50" text-anchor="middle" fill="#d29922" font-family="ui-monospace, monospace" font-size="10.5" font-weight="bold">rangeify + schedule</text>
+
+  <!-- Nodes Panel A -->
+  <g transform="translate(30, 674)"><rect width="170" height="42" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.8"/><text x="85" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">BUFFER #0 (32,) f32</text><text x="85" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">leaf storage (a)</text></g>
+  <g transform="translate(212.5, 674)"><rect width="155" height="42" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.8"/><text x="77.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">STACK(4, 8)</text><text x="77.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">shape arg UOp</text></g>
+  <g transform="translate(380, 674)"><rect width="170" height="42" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.8"/><text x="85" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">BUFFER #1 (32,) f32</text><text x="85" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">leaf storage (b)</text></g>
+  <g transform="translate(557.5, 674)"><rect width="135" height="42" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.8"/><text x="67.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">STACK(8, 4)</text><text x="67.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">shape arg UOp</text></g>
+
+  <g transform="translate(20, 579)"><rect width="96" height="42" rx="6" fill="#161b22" stroke="#ff7b72" stroke-width="1.8" stroke-dasharray="4,3"/><text x="48" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">Tensor a</text><text x="48" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">.uop</text></g>
+  <g transform="translate(137.5, 579)"><rect width="155" height="42" rx="6" fill="#161b22" stroke="#bc8cff" stroke-width="1.8"/><text x="77.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">RESHAPE (4, 8)</text><text x="77.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 1: view on #0</text></g>
+  <g transform="translate(417.5, 579)"><rect width="155" height="42" rx="6" fill="#161b22" stroke="#bc8cff" stroke-width="1.8"/><text x="77.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">RESHAPE (8, 4)</text><text x="77.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 1: view on #1</text></g>
+  <g transform="translate(592, 579)"><rect width="96" height="42" rx="6" fill="#161b22" stroke="#ff7b72" stroke-width="1.8" stroke-dasharray="4,3"/><text x="48" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">Tensor b</text><text x="48" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">.uop</text></g>
+
+  <g transform="translate(402.5, 484)"><rect width="185" height="42" rx="6" fill="#161b22" stroke="#bc8cff" stroke-width="1.8"/><text x="92.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">PERMUTE (1,0) (4, 8)</text><text x="92.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 2: b.T</text></g>
+
+  <g transform="translate(247.5, 394)"><rect width="165" height="42" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/><text x="82.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">ADD (4, 8) f32</text><text x="82.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 2: a + b.T</text></g>
+  <g transform="translate(457.5, 394)"><rect width="175" height="42" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.8"/><text x="87.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">CAST(f32, CONST 2.0)</text><text x="87.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 2: scalar () -&gt; (4,8)</text></g>
+
+  <g transform="translate(110, 304)"><rect width="110" height="42" rx="6" fill="#161b22" stroke="#ff7b72" stroke-width="1.8" stroke-dasharray="4,3"/><text x="55" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">Tensor c</text><text x="55" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">.uop</text></g>
+  <g transform="translate(302.5, 304)"><rect width="175" height="42" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/><text x="87.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">MUL (4, 8) f32</text><text x="87.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 2: (a + b.T) * 2.0</text></g>
+
+  <g transform="translate(292.5, 229)"><rect width="195" height="42" rx="6" fill="#161b22" stroke="#bc8cff" stroke-width="1.8"/><text x="97.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">PERMUTE (1,0) (8, 4)</text><text x="97.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 3: axis 1 to front</text></g>
+
+  <g transform="translate(57.5, 151)"><rect width="175" height="42" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.8"/><text x="87.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">BUFFER #2 (4,) f32</text><text x="87.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 4: output alloc</text></g>
+  <g transform="translate(292.5, 151)"><rect width="195" height="42" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/><text x="97.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">REDUCE(ADD, 1) (4,)</text><text x="97.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 3: c.sum(axis=1)</text></g>
+  <g transform="translate(535, 151)"><rect width="140" height="42" rx="6" fill="#161b22" stroke="#ff7b72" stroke-width="1.8" stroke-dasharray="4,3"/><text x="70" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">Tensor out</text><text x="70" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">swapped on realize!</text></g>
+
+  <g transform="translate(200, 91)"><rect width="160" height="42" rx="6" fill="#161b22" stroke="#d29922" stroke-width="1.8"/><text x="80" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">STORE (void)</text><text x="80" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 4: write #2 &lt;- red</text></g>
+  <g transform="translate(85, 37)"><rect width="150" height="42" rx="6" fill="#161b22" stroke="#d29922" stroke-width="1.8"/><text x="75" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">AFTER (4,)</text><text x="75" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 4: #2 after store</text></g>
+  <g transform="translate(347.5, 37)"><rect width="165" height="42" rx="6" fill="#161b22" stroke="#d29922" stroke-width="1.8"/><text x="82.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">SINK (schedule)</text><text x="82.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 4: realize root</text></g>
+
+  <!-- Nodes Panel B -->
+  <g transform="translate(737.5, 674)"><rect width="175" height="42" rx="6" fill="#161b22" stroke="#39c5cf" stroke-width="1.8"/><text x="87.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">r0 = RANGE(8, ax=0)</text><text x="87.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">AxisType.LOOP (reduce)</text></g>
+  <g transform="translate(927.5, 674)"><rect width="175" height="42" rx="6" fill="#161b22" stroke="#39c5cf" stroke-width="1.8"/><text x="87.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">r1 = RANGE(4, ax=1)</text><text x="87.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">AxisType.GLOBAL (out)</text></g>
+
+  <g transform="translate(725, 559)"><rect width="190" height="42" rx="6" fill="#161b22" stroke="#39c5cf" stroke-width="1.8"/><text x="95" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">INDEX(PARAM 0, r1*8+r0)</text><text x="95" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">RESHAPE(4,8) folded</text></g>
+  <g transform="translate(922.5, 559)"><rect width="185" height="42" rx="6" fill="#161b22" stroke="#39c5cf" stroke-width="1.8"/><text x="92.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">INDEX(PARAM 1, r0*4+r1)</text><text x="92.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">PERMUTE+RESHAPE folded</text></g>
+
+  <g transform="translate(837.5, 454)"><rect width="165" height="42" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/><text x="82.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">ADD () f32</text><text x="82.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">scalar elementwise</text></g>
+  <g transform="translate(827.5, 364)"><rect width="185" height="42" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/><text x="92.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">MUL(kAdd, 2.0) ()</text><text x="92.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">CONST broadcasted</text></g>
+  <g transform="translate(817.5, 274)"><rect width="205" height="42" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/><text x="102.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">REDUCE(ADD, src=(kMul, r0))</text><text x="102.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">closes loop r0</text></g>
+
+  <g transform="translate(730, 191)"><rect width="150" height="42" rx="6" fill="#161b22" stroke="#39c5cf" stroke-width="1.8"/><text x="75" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">INDEX(PARAM 2, r1)</text><text x="75" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">output element</text></g>
+  <g transform="translate(902.5, 191)"><rect width="165" height="42" rx="6" fill="#161b22" stroke="#d29922" stroke-width="1.8"/><text x="82.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">STORE(idxO, kRed)</text><text x="82.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">write scalar result</text></g>
+  <g transform="translate(827.5, 111)"><rect width="185" height="42" rx="6" fill="#161b22" stroke="#d29922" stroke-width="1.8"/><text x="92.5" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">END(kStore, r1)</text><text x="92.5" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">closes loop r1</text></g>
+  <g transform="translate(775, 37)"><rect width="290" height="42" rx="6" fill="#161b22" stroke="#d29922" stroke-width="1.8"/><text x="145" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">LINEAR -&gt; CALL(SINK(kEnd), #2, #0, #1)</text><text x="145" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Step 5: single fused kernel!</text></g>
+</svg>

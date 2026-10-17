@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How Tinygrad's Lazy Graph Builder Works</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --orange: #d29922;
+    --purple: #bc8cff;
+    --red: #ff7b72;
+    --cyan: #39c5cf;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+    padding: 24px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 6px; }
+  h2 { font-size: 1.15rem; margin: 20px 0 10px; color: var(--accent); }
+  h3 { font-size: 0.95rem; margin-bottom: 6px; color: var(--text); }
+  p, li { font-size: 0.9rem; color: var(--text); }
+  .subtitle { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.82rem;
+  }
+  code {
+    background: rgba(110,118,129,0.2);
+    padding: 2px 5px;
+    border-radius: 4px;
+    color: var(--cyan);
+  }
+  pre {
+    background: #090d11;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    overflow-x: auto;
+    color: var(--text);
+    line-height: 1.45;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-family: ui-monospace, monospace;
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin-bottom: 6px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .interactive {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 20px;
+  }
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .step-btn {
+    background: #21262d;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 7px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-family: ui-monospace, monospace;
+    transition: all 0.15s;
+  }
+  .step-btn:hover { border-color: var(--accent); }
+  .step-btn.active {
+    background: rgba(56,139,253,0.18);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .stage-view {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 850px) { .stage-view { grid-template-columns: 1fr; } }
+  .svg-box {
+    background: #090d11;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 330px;
+  }
+  .legend {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+  .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 4px;
+  }
+  .detail-list {
+    margin-top: 10px;
+    padding-left: 18px;
+  }
+  .detail-list li { margin-bottom: 6px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { background: #21262d; color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<h1>Tinygrad Lazy Graph Builder (`Tensor` &rarr; `UOp` DAG)</h1>
+<p class="subtitle">Reference implementation analysis from <code>reference/tinygrad/tinygrad/</code></p>
+
+<div class="grid">
+  <div class="card">
+    <span class="tag">tinygrad/tensor.py:43-112</span>
+    <h3>1. Thin Mutable Tensor Handle</h3>
+    <p><code>Tensor</code> has only 3 slots: <code>uop</code>, <code>is_param</code>, <code>grad</code>. There is no separate <code>LazyBuffer</code> or <code>ShapeTracker</code> class—every tensor directly holds a pointer to an immutable <code>UOp</code> node and registers a weakref in <code>all_tensors</code>.</p>
+  </div>
+  <div class="card">
+    <span class="tag">tinygrad/uop/ops.py:188-203</span>
+    <h3>2. Hash-Consed UOp Metaclass</h3>
+    <p><code>UOpMetaClass.ucache</code> WeakValue-caches every <code>UOp</code> by <code>(op, src, arg, tag, type(arg))</code>. Identical subexpressions return the exact same object (O(1) pointer equality &amp; automatic CSE during construction).</p>
+  </div>
+  <div class="card">
+    <span class="tag">tinygrad/mixin/*.py</span>
+    <h3>3. Shared Mixin Dispatch</h3>
+    <p>Both <code>Tensor</code> and <code>UOp</code> inherit <code>OpMixin</code> (<code>ElementwiseMixin</code>, <code>ReduceMixin</code>, <code>MovementMixin</code>). Calling <code>t.add(x)</code> or <code>t.reshape(...)</code> calls <code>Tensor._apply_uop</code>, which appends a new <code>UOp</code> node without running any compute.</p>
+  </div>
+  <div class="card">
+    <span class="tag">tinygrad/tensor.py:18-32, 167-209</span>
+    <h3>4. In-Scope Graph Substitution</h3>
+    <p>On <code>realize()</code>, tinygrad attaches <code>AFTER(BUFFER, STORE(...))</code> to outputs and runs <code>_apply_map_to_tensors</code> across <code>all_tensors</code>, replacing pending compute subgraphs with realized <code>BUFFER</code> nodes in-place.</p>
+  </div>
+</div>
+
+<h2>Full All-in-One Graph: Complete Example in One Image</h2>
+<div class="interactive">
+  <p style="margin-bottom:10px;color:var(--muted)">
+    Complete end-to-end <code>UOp</code> graph for <code>a = Tensor.empty(4, 8); b = Tensor.empty(8, 4); c = (a + b.T) * 2.0; out = c.sum(axis=1).realize()</code>
+    showing all lazy construction nodes (left) and the resulting rangeified single fused kernel (right).
+  </p>
+  <div class="svg-box" style="padding:14px;">
+    <svg id="full-dag-svg" width="100%" viewBox="0 0 1120 750" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="legend" style="margin-top:12px;">
+      <span><i class="dot" style="background:#3fb950"></i>Storage (BUFFER / PARAM / CONST)</span>
+      <span><i class="dot" style="background:#bc8cff"></i>Movement Op (Zero-Copy View)</span>
+      <span><i class="dot" style="background:#58a6ff"></i>Compute (ALU / REDUCE)</span>
+      <span><i class="dot" style="background:#d29922"></i>Effect / Schedule (STORE / AFTER / SINK / CALL)</span>
+      <span><i class="dot" style="background:#39c5cf"></i>Loop Index (RANGE / INDEX)</span>
+      <span><i class="dot" style="background:#ff7b72"></i>Python Tensor Handle (all_tensors)</span>
+    </div>
+  </div>
+</div>
+
+<h2>Interactive Walkthrough: Step-by-Step Breakdown</h2>
+<div class="interactive">
+  <div class="steps" id="step-buttons"></div>
+  <div class="stage-view">
+    <div>
+      <h3 id="stage-title"></h3>
+      <pre id="stage-code"></pre>
+      <ul class="detail-list" id="stage-details"></ul>
+    </div>
+    <div class="svg-box">
+      <svg id="dag-svg" width="100%" height="300" viewBox="0 0 500 300"></svg>
+      <div class="legend">
+        <span><i class="dot" style="background:#3fb950"></i>Storage (BUFFER/CONST)</span>
+        <span><i class="dot" style="background:#bc8cff"></i>Movement (View)</span>
+        <span><i class="dot" style="background:#58a6ff"></i>ALU / Reduce</span>
+        <span><i class="dot" style="background:#d29922"></i>Effect (STORE/AFTER)</span>
+        <span><i class="dot" style="background:#ff7b72"></i>Tensor Handle</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>Core Mechanisms &amp; File Map</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Mechanism</th>
+      <th>Location</th>
+      <th>How It Works</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Tensor Creation</strong></td>
+      <td><code>tensor.py:56-99</code></td>
+      <td>Converts Python scalars to <code>Ops.CONST</code>, lists/numpy to <code>Ops.BUFFER</code> (with <code>Ops.RESHAPE</code>), and registers <code>weakref.ref(self)</code> in <code>all_tensors</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Lazy Op Wrapper</strong></td>
+      <td><code>tensor.py:103-112</code></td>
+      <td><code>_apply_uop(fxn, *x)</code> unwraps <code>[t.uop for t in (self, *x)]</code>, builds <code>new_uop = fxn(...)</code>, allocates a bare <code>Tensor.__new__(Tensor)</code>, and records it in <code>all_tensors</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Movement Ops (Views)</strong></td>
+      <td><code>uop/ops.py:796-814</code><br><code>uop/ops.py:388-418</code></td>
+      <td><code>_mop</code> creates <code>RESHAPE</code>, <code>PERMUTE</code>, <code>EXPAND</code>, <code>PAD</code>, or <code>SHRINK</code> UOps. Shape arguments are encoded as <code>CONST</code> / <code>STACK</code> sources in <code>src[1:]</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Lazy Shape &amp; DType</strong></td>
+      <td><code>uop/ops.py:113-186</code><br><code>uop/ops.py:320-438</code></td>
+      <td>Computed on demand via <code>@recursive_property</code> (iterative topological walk). Broadcast shapes are validated/inferred in <code>_shape</code> via <code>_broadcast_shape</code> without mutating inputs.</td>
+    </tr>
+    <tr>
+      <td><strong>Reduce Ops</strong></td>
+      <td><code>uop/ops.py:630-639</code></td>
+      <td><code>UOp._rop(op, axis)</code> permutes reduced axes to the front (<code>Ops.PERMUTE</code>) and wraps with <code>Ops.REDUCE(arg=(op, len(reduce_axis)))</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>In-Place Mutation</strong></td>
+      <td><code>tensor.py:235-272</code></td>
+      <td><code>t.assign(x)</code> preserves DAG immutability by updating <code>t.uop = t.uop.after(t.uop.store(x.uop))</code> (or substituting views across <code>all_tensors</code>).</td>
+    </tr>
+    <tr>
+      <td><strong>Bufferize &amp; Realize</strong></td>
+      <td><code>tensor.py:167-225</code><br><code>schedule/__init__.py:257-296</code></td>
+      <td><code>linear_with_vars</code> allocates output <code>Ops.BUFFER</code>, creates <code>AFTER(buf, STORE(buf, src))</code>, swaps live tensor pointers via <code>_apply_map_to_tensors</code>, normalizes buffers to <code>Ops.PARAM</code> for <code>schedule_cache</code>, and lowers to fused kernels via <code>prepare_rangeify</code> &rarr; <code>get_kernel_graph</code> &rarr; <code>create_schedule</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<script>
+const stages = [
+  {
+    btn: "1. Leaf Tensors",
+    title: "Step 1: Creating Leaf Tensors (Storage + View UOps)",
+    code: `a = Tensor.empty(4, 8, device="CPU")  # BUFFER(32) -> RESHAPE(4, 8)
+b = Tensor.empty(8, 4, device="CPU")  # BUFFER(32) -> RESHAPE(8, 4)`,
+    details: [
+      "<code>UOp.new_buffer('CPU', 32, dtypes.float)</code> creates a flat 1D <code>Ops.BUFFER</code> node with a unique slot ID and an unallocated <code>Buffer</code> object.",
+      "<code>.reshape((4, 8))</code> attaches an <code>Ops.RESHAPE</code> UOp whose <code>src[0]</code> is the flat <code>BUFFER</code> and <code>src[1]</code> is <code>STACK(CONST(4), CONST(8))</code>.",
+      "No GPU/CPU memory is allocated yet (<code>buffer.is_allocated() == False</code>)."
+    ],
+    nodes: [
+      { id: "bufA", x: 110, y: 240, label: "BUFFER #0 (32,)", color: "#3fb950" },
+      { id: "resA", x: 110, y: 150, label: "RESHAPE (4,8)", color: "#bc8cff" },
+      { id: "tA",   x: 110, y: 60,  label: "Tensor a", color: "#ff7b72", dashed: true },
+      { id: "bufB", x: 360, y: 240, label: "BUFFER #1 (32,)", color: "#3fb950" },
+      { id: "resB", x: 360, y: 150, label: "RESHAPE (8,4)", color: "#bc8cff" },
+      { id: "tB",   x: 360, y: 60,  label: "Tensor b", color: "#ff7b72", dashed: true }
+    ],
+    edges: [
+      ["tA", "resA", true], ["resA", "bufA"],
+      ["tB", "resB", true], ["resB", "bufB"]
+    ]
+  },
+  {
+    btn: "2. Movement + ALU",
+    title: "Step 2: Zero-Copy Movement & Broadcasted ALU",
+    code: `c = (a + b.T) * 2.0
+# b.T      -> _mop(Ops.PERMUTE, (1, 0))
+# a + b.T  -> _binop(Ops.ADD)
+# * 2.0    -> _binop(Ops.MUL, CONST(2.0))`,
+    details: [
+      "<code>b.T</code> calls <code>MovementMixin.transpose</code> &rarr; <code>UOp._mop(Ops.PERMUTE, (1, 0))</code>. Its <code>_shape</code> lazily evaluates to <code>(4, 8)</code>.",
+      "<code>a + b.T</code> runs <code>ElementwiseMixin._broadcasted</code> to promote dtypes, then calls <code>UOp.alu(Ops.ADD)</code>.",
+      "<code>* 2.0</code> wraps <code>2.0</code> as a scalar deviceless <code>Ops.CONST(2.0, weakfloat)</code> promoted to <code>float32</code>; broadcasting to <code>(4, 8)</code> is implicit in <code>MUL._shape</code>."
+    ],
+    nodes: [
+      { id: "resA", x: 80,  y: 255, label: "RESHAPE a (4,8)", color: "#bc8cff" },
+      { id: "resB", x: 260, y: 255, label: "RESHAPE b (8,4)", color: "#bc8cff" },
+      { id: "perm", x: 260, y: 190, label: "PERMUTE (1,0) (4,8)", color: "#bc8cff" },
+      { id: "add",  x: 170, y: 125, label: "ADD (4,8)", color: "#58a6ff" },
+      { id: "cst",  x: 370, y: 125, label: "CONST 2.0 ()", color: "#3fb950" },
+      { id: "mul",  x: 260, y: 65,  label: "MUL (4,8)", color: "#58a6ff" },
+      { id: "tC",   x: 100, y: 65,  label: "Tensor c", color: "#ff7b72", dashed: true }
+    ],
+    edges: [
+      ["perm", "resB"], ["add", "resA"], ["add", "perm"],
+      ["mul", "add"], ["mul", "cst"], ["tC", "mul", true]
+    ]
+  },
+  {
+    btn: "3. Reduction",
+    title: "Step 3: Reduction (`c.sum(axis=1)`)",
+    code: `out = c.sum(axis=1)
+# UOp._rop(Ops.ADD, axis=(1,)):
+#   1. PERMUTE((1, 0)) -> brings reduced axis to front: (8, 4)
+#   2. REDUCE(arg=(Ops.ADD, 1)) -> reduces first 1 axis -> (4,)`,
+    details: [
+      "<code>ReduceMixin.sum</code> casts to accumulator dtype and calls <code>UOp._rop(Ops.ADD, (1,))</code>.",
+      "In <code>tinygrad/uop/ops.py:630-639</code>, tinygrad canonicalizes reductions by permuting all reduced axes to the leading dimensions first, then emitting <code>Ops.REDUCE(src=(permuted,), arg=(Ops.ADD, num_axes))</code>.",
+      "Still zero kernels have been compiled or executed; <code>out.uop</code> is a pure symbolic expression tree."
+    ],
+    nodes: [
+      { id: "mul",   x: 250, y: 255, label: "MUL c (4,8)", color: "#58a6ff" },
+      { id: "permR", x: 250, y: 185, label: "PERMUTE (1,0) (8,4)", color: "#bc8cff" },
+      { id: "red",   x: 250, y: 115, label: "REDUCE(ADD, 1) (4,)", color: "#58a6ff" },
+      { id: "tOut",  x: 250, y: 45,  label: "Tensor out", color: "#ff7b72", dashed: true },
+      { id: "tC",    x: 85,  y: 255, label: "Tensor c", color: "#ff7b72", dashed: true }
+    ],
+    edges: [
+      ["tC", "mul", true], ["permR", "mul"], ["red", "permR"], ["tOut", "red", true]
+    ]
+  },
+  {
+    btn: "4. Bufferize & Substitute",
+    title: "Step 4: `out.realize()` — Bufferize & Update Live Tensors",
+    code: `# tensor.py:167-209 (linear_with_vars)
+buf = UOp.new_buffer("CPU", 4, float32).reshape((4,))
+u = buf.after(buf.store(red))   # AFTER(buf, STORE(buf, red))
+_apply_map_to_tensors(becomes_map)  # out.uop becomes buf!`,
+    details: [
+      "<code>out.realize()</code> checks <code>out.uop.base.needs_storage()</code> (True, since <code>REDUCE</code> has no buffer identity).",
+      "Allocates fresh output <code>BUFFER #2 (4,)</code> and wraps the compute in <code>buf.after(buf.store(src))</code>.",
+      "<strong>Crucial step:</strong> Before compiling, <code>_apply_map_to_tensors</code> walks <code>all_tensors</code> and replaces <code>red</code> with <code>buf</code>. <code>out.uop</code> now points directly to <code>BUFFER #2</code>, so future ops on <code>out</code> reuse the realized buffer instead of recomputing!"
+    ],
+    nodes: [
+      { id: "red",   x: 340, y: 245, label: "REDUCE(ADD, 1) (4,)", color: "#58a6ff" },
+      { id: "bufO",  x: 140, y: 245, label: "BUFFER #2 (4,)", color: "#3fb950" },
+      { id: "store", x: 260, y: 165, label: "STORE", color: "#d29922" },
+      { id: "after", x: 180, y: 95,  label: "AFTER (4,)", color: "#d29922" },
+      { id: "sink",  x: 180, y: 35,  label: "SINK (to scheduler)", color: "#d29922" },
+      { id: "tOut",  x: 400, y: 95,  label: "Tensor out (updated!)", color: "#ff7b72", dashed: true }
+    ],
+    edges: [
+      ["store", "bufO"], ["store", "red"],
+      ["after", "bufO"], ["after", "store"],
+      ["sink", "after"], ["tOut", "bufO", true]
+    ]
+  },
+  {
+    btn: "5. Callify & Rangeify (Fusion)",
+    title: "Step 5: `transform_to_call` & `rangeify` (Kernel Fusion)",
+    code: `# schedule/__init__.py & schedule/indexing.py
+# 1. Replace BUFFER #0,#1,#2 with positional PARAM(0), PARAM(1), PARAM(2)
+# 2. Push RANGE(4, ax=0) and RANGE(8, ax=1) down through movement ops
+# 3. Movement ops disappear! PERMUTE(1,0) simply swaps (r0, r1) -> (r1, r0)`,
+    details: [
+      "<code>transform_to_call</code> replaces concrete <code>BUFFER</code> nodes with positional <code>Ops.PARAM(slot)</code> so structurally identical graphs hit <code>schedule_cache</code>.",
+      "<code>run_rangeify</code> creates loop <code>Ops.RANGE</code> nodes at the <code>STORE</code> / <code>REDUCE</code> boundaries and pushes them downward through <code>apply_movement_op</code>.",
+      "All <code>RESHAPE</code> and <code>PERMUTE</code> nodes are eliminated and turned into index expressions inside <code>Ops.INDEX(PARAM, idx)</code>—fusing <code>a + b.T</code>, <code>* 2.0</code>, and <code>sum</code> into a single kernel!"
+    ],
+    nodes: [
+      { id: "pA",  x: 100, y: 250, label: "INDEX(PARAM 0, r1*8 + r0)", color: "#3fb950" },
+      { id: "pB",  x: 360, y: 250, label: "INDEX(PARAM 1, r0*4 + r1)", color: "#3fb950" },
+      { id: "alu", x: 230, y: 180, label: "MUL(ADD(pA, pB), 2.0)", color: "#58a6ff" },
+      { id: "red", x: 230, y: 115, label: "REDUCE(ADD, r0=RANGE(8))", color: "#58a6ff" },
+      { id: "st",  x: 230, y: 50,  label: "END(STORE(INDEX(PARAM 2, r1), red), r1=RANGE(4))", color: "#d29922" }
+    ],
+    edges: [
+      ["alu", "pA"], ["alu", "pB"], ["red", "alu"], ["st", "red"]
+    ]
+  }
+];
+
+const btnContainer = document.getElementById("step-buttons");
+const titleEl = document.getElementById("stage-title");
+const codeEl = document.getElementById("stage-code");
+const detailsEl = document.getElementById("stage-details");
+const svgEl = document.getElementById("dag-svg");
+
+function renderStage(idx) {
+  const s = stages[idx];
+  document.querySelectorAll(".step-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
+  titleEl.textContent = s.title;
+  codeEl.textContent = s.code;
+  detailsEl.innerHTML = s.details.map(d => `<li>${d}</li>`).join("");
+
+  const nodeMap = Object.fromEntries(s.nodes.map(n => [n.id, n]));
+  let svg = `<defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+    </marker>
+  </defs>`;
+
+  for (const [fromId, toId, dashed] of s.edges) {
+    const a = nodeMap[fromId], b = nodeMap[toId];
+    const dy = b.y > a.y ? -18 : 18;
+    svg += `<line x1="${a.x}" y1="${a.y + (b.y > a.y ? 18 : -18)}" x2="${b.x}" y2="${b.y + dy}"
+      stroke="${dashed ? '#ff7b72' : '#8b949e'}" stroke-width="1.6"
+      ${dashed ? 'stroke-dasharray="4,4"' : ''} marker-end="url(#arrow)" />`;
+  }
+
+  for (const n of s.nodes) {
+    const w = Math.max(130, n.label.length * 7.2 + 20);
+    svg += `<g transform="translate(${n.x - w/2}, ${n.y - 17})">
+      <rect width="${w}" height="34" rx="6" fill="#161b22" stroke="${n.color}" stroke-width="1.8"
+        ${n.dashed ? 'stroke-dasharray="4,3"' : ''}/>
+      <text x="${w/2}" y="21" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11.5">${n.label}</text>
+    </g>`;
+  }
+  svgEl.innerHTML = svg;
+}
+
+stages.forEach((s, i) => {
+  const btn = document.createElement("button");
+  btn.className = "step-btn";
+  btn.textContent = s.btn;
+  btn.onclick = () => renderStage(i);
+  btnContainer.appendChild(btn);
+});
+
+renderStage(0);
+
+// Render the complete all-in-one graph
+(function renderFullGraph() {
+  const fullSvg = document.getElementById("full-dag-svg");
+  const nodes = [
+    // Left Panel: Unlowered Lazy Tensor & UOp DAG (Steps 1 - 4)
+    { id: "buf0",  x: 115, y: 695, w: 170, label: "BUFFER #0 (32,) f32", sub: "leaf storage (a)", color: "#3fb950" },
+    { id: "shpA",  x: 290, y: 695, w: 155, label: "STACK(4, 8)", sub: "shape arg UOp", color: "#3fb950" },
+    { id: "buf1",  x: 465, y: 695, w: 170, label: "BUFFER #1 (32,) f32", sub: "leaf storage (b)", color: "#3fb950" },
+    { id: "shpB",  x: 625, y: 695, w: 135, label: "STACK(8, 4)", sub: "shape arg UOp", color: "#3fb950" },
+
+    { id: "tA",    x: 68,  y: 600, w: 96,  label: "Tensor a", sub: ".uop", color: "#ff7b72", dashed: true },
+    { id: "resA",  x: 215, y: 600, w: 155, label: "RESHAPE (4, 8)", sub: "Step 1: view on #0", color: "#bc8cff" },
+    { id: "resB",  x: 495, y: 600, w: 155, label: "RESHAPE (8, 4)", sub: "Step 1: view on #1", color: "#bc8cff" },
+    { id: "tB",    x: 640, y: 600, w: 96,  label: "Tensor b", sub: ".uop", color: "#ff7b72", dashed: true },
+
+    { id: "permT", x: 495, y: 505, w: 185, label: "PERMUTE (1,0) (4, 8)", sub: "Step 2: b.T", color: "#bc8cff" },
+
+    { id: "add",   x: 330, y: 415, w: 165, label: "ADD (4, 8) f32", sub: "Step 2: a + b.T", color: "#58a6ff" },
+    { id: "cst2",  x: 545, y: 415, w: 175, label: "CAST(f32, CONST 2.0)", sub: "Step 2: scalar () -> (4,8)", color: "#3fb950" },
+
+    { id: "tC",    x: 165, y: 325, w: 110, label: "Tensor c", sub: ".uop", color: "#ff7b72", dashed: true },
+    { id: "mul",   x: 390, y: 325, w: 175, label: "MUL (4, 8) f32", sub: "Step 2: (a + b.T) * 2.0", color: "#58a6ff" },
+
+    { id: "permR", x: 390, y: 250, w: 195, label: "PERMUTE (1,0) (8, 4)", sub: "Step 3: axis 1 to front", color: "#bc8cff" },
+
+    { id: "buf2",  x: 145, y: 172, w: 175, label: "BUFFER #2 (4,) f32", sub: "Step 4: output alloc", color: "#3fb950" },
+    { id: "red",   x: 390, y: 172, w: 195, label: "REDUCE(ADD, 1) (4,)", sub: "Step 3: c.sum(axis=1)", color: "#58a6ff" },
+    { id: "tOut",  x: 605, y: 172, w: 140, label: "Tensor out", sub: "swapped on realize!", color: "#ff7b72", dashed: true },
+
+    { id: "store", x: 280, y: 112, w: 160, label: "STORE (void)", sub: "Step 4: write #2 <- red", color: "#d29922" },
+    { id: "after", x: 160, y: 58,  w: 150, label: "AFTER (4,)", sub: "Step 4: #2 after store", color: "#d29922" },
+    { id: "sink",  x: 430, y: 58,  w: 165, label: "SINK (schedule)", sub: "Step 4: realize root", color: "#d29922" },
+
+    // Right Panel: Rangeified Fused Kernel DAG (Step 5)
+    { id: "r0",     x: 825,  y: 695, w: 175, label: "r0 = RANGE(8, ax=0)", sub: "AxisType.LOOP (reduce)", color: "#39c5cf" },
+    { id: "r1",     x: 1015, y: 695, w: 175, label: "r1 = RANGE(4, ax=1)", sub: "AxisType.GLOBAL (out)", color: "#39c5cf" },
+
+    { id: "idxA",   x: 820,  y: 580, w: 190, label: "INDEX(PARAM 0, r1*8+r0)", sub: "RESHAPE(4,8) folded", color: "#39c5cf" },
+    { id: "idxB",   x: 1015, y: 580, w: 185, label: "INDEX(PARAM 1, r0*4+r1)", sub: "PERMUTE+RESHAPE folded", color: "#39c5cf" },
+
+    { id: "kAdd",   x: 920,  y: 475, w: 165, label: "ADD () f32", sub: "scalar elementwise", color: "#58a6ff" },
+    { id: "kMul",   x: 920,  y: 385, w: 185, label: "MUL(kAdd, 2.0) ()", sub: "CONST broadcasted", color: "#58a6ff" },
+    { id: "kRed",   x: 920,  y: 295, w: 205, label: "REDUCE(ADD, src=(kMul, r0))", sub: "closes loop r0", color: "#58a6ff" },
+
+    { id: "idxO",   x: 805,  y: 212, w: 150, label: "INDEX(PARAM 2, r1)", sub: "output element", color: "#39c5cf" },
+    { id: "kStore", x: 985,  y: 212, w: 165, label: "STORE(idxO, kRed)", sub: "write scalar result", color: "#d29922" },
+    { id: "kEnd",   x: 920,  y: 132, w: 185, label: "END(kStore, r1)", sub: "closes loop r1", color: "#d29922" },
+    { id: "kCall",  x: 920,  y: 58,  w: 290, label: "LINEAR -> CALL(SINK(kEnd), #2, #0, #1)", sub: "Step 5: single fused kernel!", color: "#d29922" }
+  ];
+
+  // [from, to, style] where style: "normal" | "tensor" | "realized" | "transform"
+  const edges = [
+    ["resA", "buf0", "normal"], ["resA", "shpA", "normal"],
+    ["resB", "buf1", "normal"], ["resB", "shpB", "normal"],
+    ["tA", "resA", "tensor"],   ["tB", "resB", "tensor"],
+    ["permT", "resB", "normal"],
+    ["add", "resA", "normal"],  ["add", "permT", "normal"],
+    ["mul", "add", "normal"],   ["mul", "cst2", "normal"],
+    ["tC", "mul", "tensor"],
+    ["permR", "mul", "normal"],
+    ["red", "permR", "normal"],
+    ["tOut", "red", "tensor"],
+    ["store", "buf2", "normal"], ["store", "red", "normal"],
+    ["after", "buf2", "normal"], ["after", "store", "normal"],
+    ["sink", "after", "normal"],
+
+    // Rangeified kernel edges
+    ["idxA", "r0", "normal"], ["idxA", "r1", "normal"],
+    ["idxB", "r0", "normal"], ["idxB", "r1", "normal"],
+    ["kAdd", "idxA", "normal"], ["kAdd", "idxB", "normal"],
+    ["kMul", "kAdd", "normal"],
+    ["kRed", "kMul", "normal"],
+    ["kStore", "idxO", "normal"], ["kStore", "kRed", "normal"],
+    ["kEnd", "kStore", "normal"],
+    ["kCall", "kEnd", "normal"]
+  ];
+
+  const nm = Object.fromEntries(nodes.map(n => [n.id, n]));
+  let out = `<defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#ff7b72"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d29922"/>
+    </marker>
+  </defs>
+  <!-- Background regions -->
+  <rect x="10" y="10" width="695" height="730" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1.2"/>
+  <text x="26" y="29" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="13" font-weight="bold">A. Lazy Tensor &amp; UOp Graph (Steps 1–4)</text>
+
+  <rect x="720" y="10" width="390" height="730" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1.2"/>
+  <text x="736" y="29" fill="#39c5cf" font-family="ui-monospace, monospace" font-size="13" font-weight="bold">B. Rangeified Fused Kernel (Step 5)</text>
+  `;
+
+  for (const [fId, tId, style] of edges) {
+    const a = nm[fId], b = nm[tId];
+    let x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
+    if (Math.abs(a.y - b.y) <= 10) {
+      // horizontal connection
+      const dir = b.x > a.x ? 1 : -1;
+      x1 = a.x + dir * (a.w / 2);
+      x2 = b.x - dir * (b.w / 2 + 4);
+    } else {
+      const dirY = b.y > a.y ? 1 : -1;
+      y1 = a.y + dirY * 21;
+      y2 = b.y - dirY * 23;
+    }
+    const stroke = style === "tensor" ? "#ff7b72" : "#8b949e";
+    const dash = style === "tensor" ? 'stroke-dasharray="4,4"' : "";
+    const marker = style === "tensor" ? "url(#arr-red)" : "url(#arr-gray)";
+    out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="1.5" ${dash} marker-end="${marker}"/>`;
+  }
+
+  // Curved arc showing _apply_map_to_tensors(becomes_map) updating Tensor out -> BUFFER #2
+  out += `<path d="M 605 193 C 480 220, 270 220, 145 195" fill="none" stroke="#3fb950" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr-green)"/>
+  <text x="270" y="220" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="10.5">_apply_map_to_tensors: out.uop = BUFFER #2</text>`;
+
+  // Transition arrow from SINK (Panel A) to LINEAR -> CALL (Panel B)
+  out += `<path d="M 513 58 L 770 58" fill="none" stroke="#d29922" stroke-width="2.2" stroke-dasharray="6,4" marker-end="url(#arr-orange)"/>
+  <text x="642" y="50" text-anchor="middle" fill="#d29922" font-family="ui-monospace, monospace" font-size="10.5" font-weight="bold">rangeify + schedule</text>`;
+
+  for (const n of nodes) {
+    out += `<g transform="translate(${n.x - n.w/2}, ${n.y - 21})">
+      <rect width="${n.w}" height="42" rx="6" fill="#161b22" stroke="${n.color}" stroke-width="1.8" ${n.dashed ? 'stroke-dasharray="4,3"' : ''}/>
+      <text x="${n.w/2}" y="17" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="600">${n.label}</text>
+      <text x="${n.w/2}" y="33" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">${n.sub}</text>
+    </g>`;
+  }
+
+  fullSvg.innerHTML = out;
+})();
+</script>
+</body>
+</html>

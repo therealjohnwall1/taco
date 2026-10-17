@@ -1,0 +1,3 @@
+[submodule "reference/tinygrad"]
+	path = reference/tinygrad
+	url = git@github.com:tinygrad/tinygrad.git

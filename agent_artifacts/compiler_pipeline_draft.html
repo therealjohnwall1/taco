@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Compiler Architecture &amp; Pipeline Rough Draft</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --orange: #d29922;
+    --purple: #bc8cff;
+    --red: #ff7b72;
+    --cyan: #39c5cf;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+    padding: 24px;
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 4px; }
+  h2 { font-size: 1.15rem; margin: 22px 0 10px; color: var(--accent); }
+  h3 { font-size: 0.95rem; margin-bottom: 6px; color: var(--text); }
+  p, li { font-size: 0.9rem; color: var(--text); }
+  .subtitle { color: var(--muted); font-size: 0.92rem; margin-bottom: 18px; }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.82rem;
+  }
+  code {
+    background: rgba(110,118,129,0.2);
+    padding: 2px 5px;
+    border-radius: 4px;
+    color: var(--cyan);
+  }
+  .card-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-family: ui-monospace, monospace;
+    padding: 2px 7px;
+    border-radius: 4px;
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  .diagram-box {
+    background: #090d11;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    overflow-x: auto;
+  }
+</style>
+</head>
+<body>
+
+<h1>Rough Draft: End-to-End Compiler Architecture &amp; Flow</h1>
+<p class="subtitle">From Python DSL &rarr; Lazy Graph IR &rarr; Fusion &amp; Shape-Aware Tiling &rarr; Fused Triton GPU Kernel</p>
+
+<div class="card-row">
+  <div class="card">
+    <span class="badge" style="background:rgba(255,123,114,0.15);color:var(--red);">Stage 1: Python DSL</span>
+    <h3>Lazy User Frontend</h3>
+    <p>User writes normal Python math like <code>Y = (A @ B + b).relu()</code>. Nothing runs on the GPU yet—each operation just records a step in the background and returns a lightweight <code>Tensor</code> wrapper.</p>
+  </div>
+  <div class="card">
+    <span class="badge" style="background:rgba(88,166,255,0.15);color:var(--accent);">Stage 2: Graph IR</span>
+    <h3>DAG + Shape Checker</h3>
+    <p>As each Python operator runs, it immediately checks that dimensions match (e.g., <code>K == K</code>) and creates an IR node (<code>BUFFER</code>, <code>MATMUL</code>, <code>ADD</code>, <code>RELU</code>) linked to its parent nodes.</p>
+  </div>
+  <div class="card">
+    <span class="badge" style="background:rgba(188,140,255,0.15);color:var(--purple);">Stage 3: Fusion &amp; Tiler</span>
+    <h3>Triggered on <code>.realize()</code></h3>
+    <p>Walks the graph from <code>Y</code>, spots the <code>MATMUL &rarr; ADD &rarr; RELU</code> chain, merges them into one job, and checks matrix shape <code>(M, N, K)</code> to pick the best tile size (Square vs. Tall vs. Wide).</p>
+  </div>
+  <div class="card">
+    <span class="badge" style="background:rgba(63,185,80,0.15);color:var(--green);">Stage 4: Kernel Launch</span>
+    <h3>1 Fused Triton Kernel</h3>
+    <p>Instead of 3 separate kernels reading/writing slow GPU VRAM, 1 Triton kernel computes <code>A @ B</code>, adds <code>b</code>, and runs <code>ReLU</code> right inside fast GPU registers before writing <code>Y</code> once.</p>
+  </div>
+</div>
+
+<div class="diagram-box">
+  <img src="compiler_pipeline_draft.svg" alt="Compiler Pipeline Diagram" style="width:100%;min-width:980px;height:auto;display:block;"/>
+</div>
+
+</body>
+</html>

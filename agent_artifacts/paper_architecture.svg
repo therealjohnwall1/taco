@@ -1,0 +1,59 @@
+<svg width="920" height="230" viewBox="0 0 920 230" xmlns="http://www.w3.org/2000/svg">
+  <!-- Clean white background for academic paper (Draw.io style) -->
+  <rect width="920" height="230" fill="#ffffff"/>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#333333"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Compiler Dashed Grouping Box -->
+  <rect x="190" y="18" width="540" height="194" rx="8" fill="#fafafa" stroke="#666666" stroke-width="1.3" stroke-dasharray="6,4"/>
+  <text x="460" y="36" text-anchor="middle" fill="#444444" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold">Shape-Aware Fusion Compiler</text>
+
+  <!-- Box 1: Python DSL -->
+  <rect x="20" y="75" width="130" height="80" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.5"/>
+  <text x="85" y="110" text-anchor="middle" fill="#000000" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold">Python DSL</text>
+  <text x="85" y="128" text-anchor="middle" fill="#333333" font-family="Helvetica, Arial, sans-serif" font-size="10.5">(Lazy Tensor API)</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="150" y1="115" x2="212" y2="115" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Box 2: Computation Graph IR -->
+  <rect x="215" y="75" width="145" height="80" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="1.5"/>
+  <text x="287.5" y="103" text-anchor="middle" fill="#000000" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold">Graph IR (DAG)</text>
+  <text x="287.5" y="121" text-anchor="middle" fill="#333333" font-family="Helvetica, Arial, sans-serif" font-size="10.5">Static Shape &amp;</text>
+  <text x="287.5" y="136" text-anchor="middle" fill="#333333" font-family="Helvetica, Arial, sans-serif" font-size="10.5">Type Analysis</text>
+
+  <!-- Split Arrows from Graph IR to Fusion & Tiling -->
+  <path d="M 360 100 L 385 100 L 385 78 L 407 78" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 360 130 L 385 130 L 385 152 L 407 152" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Box 3A: Operator Fusion -->
+  <rect x="410" y="48" width="145" height="60" rx="6" fill="#e1d5e7" stroke="#9673a6" stroke-width="1.5"/>
+  <text x="482.5" y="75" text-anchor="middle" fill="#000000" font-family="Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold">Operator Fusion</text>
+  <text x="482.5" y="92" text-anchor="middle" fill="#333333" font-family="Helvetica, Arial, sans-serif" font-size="10.5">(GEMM + Epilogue)</text>
+
+  <!-- Box 3B: Shape-Aware Tiling -->
+  <rect x="410" y="122" width="145" height="60" rx="6" fill="#ffe6cc" stroke="#d79b00" stroke-width="1.5"/>
+  <text x="482.5" y="149" text-anchor="middle" fill="#000000" font-family="Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold">Shape-Aware Tiler</text>
+  <text x="482.5" y="166" text-anchor="middle" fill="#333333" font-family="Helvetica, Arial, sans-serif" font-size="10.5">(Tile Size Selection)</text>
+
+  <!-- Merge Arrows from Fusion & Tiling to Triton Codegen -->
+  <path d="M 555 78 L 578 78 L 578 100 L 597 100" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 555 152 L 578 152 L 578 130 L 597 130" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Box 4: Triton Codegen -->
+  <rect x="600" y="75" width="115" height="80" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="1.5"/>
+  <text x="657.5" y="110" text-anchor="middle" fill="#000000" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold">Triton</text>
+  <text x="657.5" y="128" text-anchor="middle" fill="#000000" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold">Codegen</text>
+
+  <!-- Arrow 4 -> 5 -->
+  <line x1="715" y1="115" x2="767" y2="115" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Box 5: GPU Execution -->
+  <rect x="770" y="75" width="130" height="80" rx="6" fill="#f8cecc" stroke="#b85450" stroke-width="1.5"/>
+  <text x="835" y="110" text-anchor="middle" fill="#000000" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold">GPU Execution</text>
+  <text x="835" y="128" text-anchor="middle" fill="#333333" font-family="Helvetica, Arial, sans-serif" font-size="10.5">(Fused Kernel)</text>
+</svg>

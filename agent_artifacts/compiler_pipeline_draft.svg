@@ -1,0 +1,238 @@
+<svg width="1240" height="780" viewBox="0 0 1240 780" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1240" height="780" fill="#090d11"/>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d29922"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#bc8cff"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#ff7b72"/>
+    </marker>
+  </defs>
+
+  <!-- Title Banner -->
+  <text x="24" y="34" fill="#e6edf3" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18" font-weight="bold">System Flow: Python DSL  &#8594;  Graph IR  &#8594;  Fusion &amp; Tiling  &#8594;  GPU Kernel Launch</text>
+  <text x="24" y="54" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12">Rough Architecture Draft — Optimizing Matrix Computations Through GPU Kernel Fusion</text>
+
+  <!-- ========================================================================================= -->
+  <!-- COLUMN 1: PYTHON DSL (FRONTEND) -->
+  <!-- ========================================================================================= -->
+  <rect x="20" y="72" width="270" height="685" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1.4"/>
+  <text x="36" y="98" fill="#ff7b72" font-family="ui-monospace, monospace" font-size="14" font-weight="bold">1. Python DSL (Frontend)</text>
+  <text x="36" y="116" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10.5">What the user writes in Python</text>
+
+  <!-- Step 1A: Inputs -->
+  <rect x="36" y="138" width="238" height="110" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text x="48" y="158" fill="#3fb950" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">A. Define Input Tensors</text>
+  <text x="48" y="180" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10.5">A = Tensor(1024, 512) # M x K</text>
+  <text x="48" y="198" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10.5">B = Tensor(512, 2048) # K x N</text>
+  <text x="48" y="216" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10.5">b = Tensor(2048,)     # Bias</text>
+  <text x="48" y="236" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">* Static FP32 shapes known upfront</text>
+
+  <line x1="155" y1="248" x2="155" y2="278" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Step 1B: Lazy Math -->
+  <rect x="36" y="282" width="238" height="145" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+  <text x="48" y="302" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">B. Write Math Expression</text>
+  <text x="48" y="326" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Y = (A @ B + b).relu()</text>
+  <text x="48" y="352" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10">&#8226; A @ B     calls __matmul__</text>
+  <text x="48" y="370" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10">&#8226; + b       calls __add__</text>
+  <text x="48" y="388" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10">&#8226; .relu()   calls relu()</text>
+  <text x="48" y="412" fill="#ff7b72" font-family="ui-monospace, monospace" font-size="10" font-weight="bold">! LAZY: 0 GPU kernels run here</text>
+
+  <line x1="155" y1="427" x2="155" y2="545" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Step 1C: Realize Trigger -->
+  <rect x="36" y="550" width="238" height="95" rx="8" fill="#161b22" stroke="#d29922" stroke-width="1.8"/>
+  <text x="48" y="572" fill="#d29922" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">C. Trigger Execution</text>
+  <text x="48" y="596" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="12" font-weight="bold">out = Y.realize()</text>
+  <text x="48" y="618" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Tells compiler: "Compile &amp; run</text>
+  <text x="48" y="632" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">everything needed to produce Y"</text>
+
+
+  <!-- ========================================================================================= -->
+  <!-- COLUMN 2: GRAPH IR (DAG BUILDER & SHAPE CHECKER) -->
+  <!-- ========================================================================================= -->
+  <rect x="315" y="72" width="320" height="685" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1.4"/>
+  <text x="331" y="98" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="14" font-weight="bold">2. Graph IR (Lazy DAG)</text>
+  <text x="331" y="116" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10.5">Built automatically as Step 1B runs</text>
+
+  <!-- Leaf Buffers A & B -->
+  <rect x="333" y="145" width="132" height="46" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.6"/>
+  <text x="399" y="165" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="bold">BUFFER (A)</text>
+  <text x="399" y="181" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="9.5">(1024, 512) f32</text>
+
+  <rect x="485" y="145" width="132" height="46" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.6"/>
+  <text x="551" y="165" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="bold">BUFFER (B)</text>
+  <text x="551" y="181" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="9.5">(512, 2048) f32</text>
+
+  <!-- Edges to MATMUL -->
+  <line x1="399" y1="191" x2="435" y2="236" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="551" y1="191" x2="475" y2="236" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- MATMUL Node -->
+  <rect x="355" y="240" width="195" height="58" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/>
+  <text x="452" y="260" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Op: MATMUL</text>
+  <text x="452" y="276" text-anchor="middle" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="10">out shape: (1024, 2048)</text>
+  <text x="452" y="290" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">checks K=512 == K=512 &#10003;</text>
+
+  <!-- Bias Buffer b -->
+  <rect x="505" y="320" width="118" height="44" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.6"/>
+  <text x="564" y="339" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11" font-weight="bold">BUFFER (b)</text>
+  <text x="564" y="354" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="9.5">(2048,) f32</text>
+
+  <!-- Edges to ADD -->
+  <line x1="452" y1="298" x2="452" y2="386" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <line x1="564" y1="364" x2="495" y2="386" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- ADD Node -->
+  <rect x="355" y="390" width="195" height="56" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/>
+  <text x="452" y="410" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Op: ADD (Bias)</text>
+  <text x="452" y="426" text-anchor="middle" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="10">out shape: (1024, 2048)</text>
+  <text x="452" y="440" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">broadcasts (2048,) &#8594; 2D &#10003;</text>
+
+  <!-- Edge to RELU -->
+  <line x1="452" y1="446" x2="452" y2="486" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- RELU Node -->
+  <rect x="355" y="490" width="195" height="50" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/>
+  <text x="452" y="512" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Op: RELU</text>
+  <text x="452" y="528" text-anchor="middle" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="10">out shape: (1024, 2048)</text>
+
+  <!-- Dashed Fusion Highlight Box around MATMUL -> ADD -> RELU -->
+  <rect x="343" y="228" width="219" height="322" rx="8" fill="none" stroke="#bc8cff" stroke-width="1.8" stroke-dasharray="6,4"/>
+  <text x="352" y="222" fill="#bc8cff" font-family="ui-monospace, monospace" font-size="10" font-weight="bold">Fusable Subgraph Pattern</text>
+
+  <!-- What IR Node Stores Box -->
+  <rect x="333" y="575" width="284" height="162" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+  <text x="347" y="597" fill="#bc8cff" font-family="ui-monospace, monospace" font-size="11" font-weight="bold">What each IR Node stores:</text>
+  <text x="347" y="617" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10">&#8226; op:    BUFFER | MATMUL | ADD | RELU</text>
+  <text x="347" y="635" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10">&#8226; src:   parent IRNode pointers</text>
+  <text x="347" y="653" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10">&#8226; shape: static tuple, e.g. (1024,2048)</text>
+  <text x="347" y="671" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10">&#8226; dtype: float32</text>
+  <text x="347" y="689" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10">&#8226; users: how many nodes read this</text>
+  <text x="347" y="715" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Tensor Y is just a handle pointing</text>
+  <text x="347" y="728" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">to the bottom Op: RELU node!</text>
+
+  <!-- Cross-Column Arrows: DSL -> IR -->
+  <line x1="274" y1="185" x2="328" y2="168" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-green)"/>
+  <line x1="274" y1="350" x2="348" y2="350" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-blue)"/>
+
+
+  <!-- ========================================================================================= -->
+  <!-- COLUMN 3: COMPILER PASSES (ON .realize()) -->
+  <!-- ========================================================================================= -->
+  <rect x="660" y="72" width="265" height="685" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1.4"/>
+  <text x="676" y="98" fill="#bc8cff" font-family="ui-monospace, monospace" font-size="14" font-weight="bold">3. Compiler Passes</text>
+  <text x="676" y="116" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10.5">Triggered when Y.realize() is called</text>
+
+  <!-- Pass 1: TopoSort -->
+  <rect x="676" y="145" width="233" height="105" rx="8" fill="#161b22" stroke="#39c5cf" stroke-width="1.5"/>
+  <text x="688" y="167" fill="#39c5cf" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Pass 1: Walk &amp; Linearize</text>
+  <text x="688" y="187" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10">Topological sort from Y root:</text>
+  <text x="688" y="205" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">[A, B, MATMUL, b, ADD, RELU]</text>
+  <text x="688" y="225" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Finds dependencies &amp; consumer</text>
+  <text x="688" y="238" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">counts for every node.</text>
+
+  <line x1="792" y1="250" x2="792" y2="282" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Pass 2: Operator Fusion -->
+  <rect x="676" y="286" width="233" height="150" rx="8" fill="#161b22" stroke="#bc8cff" stroke-width="1.6"/>
+  <text x="688" y="308" fill="#bc8cff" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Pass 2: Epilogue Fusion</text>
+  <text x="688" y="328" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10">Pattern match GEMM + Elementwise:</text>
+  <rect x="688" y="340" width="208" height="46" rx="5" fill="#090d11" stroke="#bc8cff" stroke-width="1"/>
+  <text x="792" y="359" text-anchor="middle" fill="#bc8cff" font-family="ui-monospace, monospace" font-size="10" font-weight="bold">FusedKernelOp</text>
+  <text x="792" y="376" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">MATMUL &#8594; ADD(b) &#8594; RELU</text>
+  <text x="688" y="405" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Collapses 3 IR ops into 1 kernel</text>
+  <text x="688" y="420" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">(no intermediate VRAM writes!)</text>
+
+  <line x1="792" y1="436" x2="792" y2="468" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Pass 3: Shape-Aware Tiler -->
+  <rect x="676" y="472" width="233" height="175" rx="8" fill="#161b22" stroke="#d29922" stroke-width="1.6"/>
+  <text x="688" y="494" fill="#d29922" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Pass 3: Shape-Aware Tiler</text>
+  <text x="688" y="514" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10">Inspects (M=1024, N=2048, K=512)</text>
+  <text x="688" y="534" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">&#8226; Square?      &#8594; 128 x 128 x 32</text>
+  <text x="688" y="550" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">&#8226; Tall/Skinny? &#8594; 128 x 32  x 32</text>
+  <text x="688" y="566" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">&#8226; Short/Wide?  &#8594; 32  x 128 x 32</text>
+  <rect x="688" y="580" width="208" height="52" rx="5" fill="#090d11" stroke="#d29922" stroke-width="1"/>
+  <text x="792" y="599" text-anchor="middle" fill="#d29922" font-family="ui-monospace, monospace" font-size="10" font-weight="bold">Selected Tile Config:</text>
+  <text x="792" y="617" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">BM=128, BN=128, BK=32, warps=4</text>
+
+  <!-- Arrow from Realize & IR to Pass 1/2 -->
+  <path d="M 274 595 C 300 595, 300 520, 350 515" fill="none" stroke="#d29922" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arr-orange)"/>
+  <line x1="562" y1="380" x2="670" y2="360" stroke="#bc8cff" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr-purple)"/>
+
+
+  <!-- ========================================================================================= -->
+  <!-- COLUMN 4: TRITON CODEGEN & GPU KERNEL EXECUTION -->
+  <!-- ========================================================================================= -->
+  <rect x="950" y="72" width="270" height="685" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1.4"/>
+  <text x="966" y="98" fill="#3fb950" font-family="ui-monospace, monospace" font-size="14" font-weight="bold">4. GPU Execution (Triton)</text>
+  <text x="966" y="116" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10.5">How the fused kernel fires on RTX GPU</text>
+
+  <!-- Arrow from Pass 3 to Triton Kernel -->
+  <line x1="909" y1="560" x2="960" y2="330" stroke="#d29922" stroke-width="1.8" marker-end="url(#arr-orange)"/>
+
+  <!-- Unfused vs Fused Comparison Pill -->
+  <rect x="966" y="138" width="238" height="68" rx="8" fill="#161b22" stroke="#ff7b72" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="978" y="157" fill="#ff7b72" font-family="ui-monospace, monospace" font-size="10.5" font-weight="bold">Without Fusion (Eager PyTorch):</text>
+  <text x="978" y="174" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">3 Kernels: MatMul &#8594; VRAM &#8594; Add</text>
+  <text x="978" y="190" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">&#8594; VRAM &#8594; ReLU &#8594; VRAM (Slow I/O)</text>
+
+  <!-- Single Fused Kernel Box -->
+  <rect x="966" y="224" width="238" height="360" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2"/>
+  <text x="978" y="248" fill="#3fb950" font-family="ui-monospace, monospace" font-size="12" font-weight="bold">1 Fused Triton Kernel Launch</text>
+  <text x="978" y="264" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Grid: (M / BM) x (N / BN) blocks</text>
+
+  <!-- Sub-step 1: Load Tile -->
+  <rect x="980" y="280" width="210" height="58" rx="6" fill="#090d11" stroke="#30363d" stroke-width="1.2"/>
+  <text x="990" y="298" fill="#39c5cf" font-family="ui-monospace, monospace" font-size="10.5" font-weight="bold">1. Tile Load (VRAM &#8594; SRAM)</text>
+  <text x="990" y="314" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">Load A_tile (128x32)</text>
+  <text x="990" y="328" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">Load B_tile (32x128)</text>
+
+  <line x1="1085" y1="338" x2="1085" y2="358" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Sub-step 2: GEMM Accumulate -->
+  <rect x="980" y="362" width="210" height="56" rx="6" fill="#090d11" stroke="#58a6ff" stroke-width="1.2"/>
+  <text x="990" y="380" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="10.5" font-weight="bold">2. Matrix Multiply (Registers)</text>
+  <text x="990" y="396" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">Loop over K in steps of BK=32:</text>
+  <text x="990" y="410" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">acc += tl.dot(A_tile, B_tile)</text>
+
+  <line x1="1085" y1="418" x2="1085" y2="438" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Sub-step 3: Fused Epilogue in Registers -->
+  <rect x="980" y="442" width="210" height="64" rx="6" fill="#090d11" stroke="#bc8cff" stroke-width="1.4"/>
+  <text x="990" y="460" fill="#bc8cff" font-family="ui-monospace, monospace" font-size="10.5" font-weight="bold">3. Fused Epilogue (In-Place!)</text>
+  <text x="990" y="476" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">acc = acc + b_tile    # BiasAdd</text>
+  <text x="990" y="490" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">acc = max(acc, 0.0)   # ReLU</text>
+  <text x="990" y="502" fill="#3fb950" font-family="ui-monospace, monospace" font-size="8.5">* Happens while still in GPU registers</text>
+
+  <line x1="1085" y1="506" x2="1085" y2="526" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Sub-step 4: Store Output -->
+  <rect x="980" y="530" width="210" height="42" rx="6" fill="#090d11" stroke="#3fb950" stroke-width="1.2"/>
+  <text x="990" y="548" fill="#3fb950" font-family="ui-monospace, monospace" font-size="10.5" font-weight="bold">4. Single Write to VRAM</text>
+  <text x="990" y="563" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="9.5">tl.store(Y_ptr, acc)</text>
+
+  <line x1="1085" y1="584" x2="1085" y2="622" stroke="#3fb950" stroke-width="1.8" marker-end="url(#arr-green)"/>
+
+  <!-- Final Realized Output Tensor -->
+  <rect x="966" y="626" width="238" height="90" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.8"/>
+  <text x="1085" y="650" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="12" font-weight="bold">Realized GPU Buffer (Y)</text>
+  <text x="1085" y="670" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="10.5">shape=(1024, 2048), dtype=f32</text>
+  <text x="1085" y="690" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Returned to Python user &amp;</text>
+  <text x="1085" y="704" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">verified against PyTorch</text>
+
+</svg>

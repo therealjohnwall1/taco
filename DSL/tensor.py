@@ -4,6 +4,7 @@ DSL <-> IR contract: the tensor value node and its op tags
 import numpy as np
 from enum import StrEnum
 
+# only support for fp32
 F32 = np.dtype(np.float32)
 
 class OpType(StrEnum):

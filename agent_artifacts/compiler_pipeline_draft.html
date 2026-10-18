@@ -82,7 +82,7 @@
   <div class="card">
     <span class="badge" style="background:rgba(255,123,114,0.15);color:var(--red);">Stage 1: Python DSL</span>
     <h3>Lazy User Frontend</h3>
-    <p>User writes normal Python math like <code>Y = (A @ B + b).relu()</code>. Nothing runs on the GPU yet—each operation just records a step in the background and returns a lightweight <code>Tensor</code> wrapper.</p>
+    <p>User writes normal Python math like <code>Y = relu(A @ B + b)</code>. Nothing runs on the GPU yet—each operation just records a step in the background and returns a lightweight <code>Tensor</code> wrapper.</p>
   </div>
   <div class="card">
     <span class="badge" style="background:rgba(88,166,255,0.15);color:var(--accent);">Stage 2: Graph IR</span>
@@ -91,7 +91,7 @@
   </div>
   <div class="card">
     <span class="badge" style="background:rgba(188,140,255,0.15);color:var(--purple);">Stage 3: Fusion &amp; Tiler</span>
-    <h3>Triggered on <code>.realize()</code></h3>
+    <h3>Triggered on <code>realize(Y)</code></h3>
     <p>Walks the graph from <code>Y</code>, spots the <code>MATMUL &rarr; ADD &rarr; RELU</code> chain, merges them into one job, and checks matrix shape <code>(M, N, K)</code> to pick the best tile size (Square vs. Tall vs. Wide).</p>
   </div>
   <div class="card">

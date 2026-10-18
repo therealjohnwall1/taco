@@ -45,10 +45,10 @@
   <!-- Step 1B: Lazy Math -->
   <rect x="36" y="282" width="238" height="145" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
   <text x="48" y="302" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">B. Write Math Expression</text>
-  <text x="48" y="326" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Y = (A @ B + b).relu()</text>
+  <text x="48" y="326" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">Y = relu(A @ B + b)</text>
   <text x="48" y="352" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10">&#8226; A @ B     calls __matmul__</text>
   <text x="48" y="370" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10">&#8226; + b       calls __add__</text>
-  <text x="48" y="388" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10">&#8226; .relu()   calls relu()</text>
+  <text x="48" y="388" fill="#8b949e" font-family="ui-monospace, monospace" font-size="10">&#8226; relu(...) calls relu(x)</text>
   <text x="48" y="412" fill="#ff7b72" font-family="ui-monospace, monospace" font-size="10" font-weight="bold">! LAZY: 0 GPU kernels run here</text>
 
   <line x1="155" y1="427" x2="155" y2="545" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
@@ -56,7 +56,7 @@
   <!-- Step 1C: Realize Trigger -->
   <rect x="36" y="550" width="238" height="95" rx="8" fill="#161b22" stroke="#d29922" stroke-width="1.8"/>
   <text x="48" y="572" fill="#d29922" font-family="ui-monospace, monospace" font-size="11.5" font-weight="bold">C. Trigger Execution</text>
-  <text x="48" y="596" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="12" font-weight="bold">out = Y.realize()</text>
+  <text x="48" y="596" fill="#e6edf3" font-family="ui-monospace, monospace" font-size="12" font-weight="bold">out = realize(Y)</text>
   <text x="48" y="618" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">Tells compiler: "Compile &amp; run</text>
   <text x="48" y="632" fill="#8b949e" font-family="ui-monospace, monospace" font-size="9.5">everything needed to produce Y"</text>
 

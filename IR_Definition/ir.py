@@ -1,16 +1,30 @@
+"""Graph IR for the GPU matrix-computation compiler.
+
+Pipeline stage: Python DSL -> Graph IR -> shape/type analysis -> (later: fusion, tiling, Triton).
+
+The Graph IR represents operations lazily as a DAG instead of executing them.
+This module only builds and validates the graph; it performs no computation,
+no real memory allocation, and no code generation.
+"""
+
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
 
 class Device(Enum):
+    """Logical device where a tensor lives. Metadata only."""
+
     HOST = "host"
     CUDA = "cuda"
 
 
 class OpType(Enum):
+    """Supported operations in the Graph IR."""
+
     MATMUL = "matmul"
     BIAS_ADD = "bias_add"
     ADD = "add"
@@ -20,14 +34,32 @@ class OpType(Enum):
     RESHAPE = "reshape"
 
 
+#: Human-readable names used when printing the IR.
+_OP_DISPLAY: dict[OpType, str] = {
+    OpType.MATMUL: "MatMul",
+    OpType.BIAS_ADD: "BiasAdd",
+    OpType.ADD: "Add",
+    OpType.MULTIPLY: "Multiply",
+    OpType.RELU: "ReLU",
+    OpType.GELU: "GELU",
+    OpType.RESHAPE: "Reshape",
+}
+
+_SUPPORTED_DTYPE = "float32"
+
+
 @dataclass
 class Storage:
+    """Logical memory backing a tensor. Metadata only, no allocation."""
+
     name: str
     device: Device
 
 
 @dataclass
 class TensorValue:
+    """A logical tensor in the computation graph."""
+
     name: str
     shape: tuple[int, ...]
     dtype: str = "float32"
@@ -37,14 +69,382 @@ class TensorValue:
 
 @dataclass
 class OpNode:
+    """One operation in the graph."""
+
     op_type: OpType
     inputs: list[TensorValue]
     outputs: list[TensorValue]
     attrs: dict[str, Any] = field(default_factory=dict)
 
 
+def _validate_dtype(dtype: str) -> str:
+    """Only float32 is supported; raise instead of converting."""
+    if dtype != _SUPPORTED_DTYPE:
+        raise ValueError(
+            f"Unsupported dtype {dtype!r}: only 'float32' is supported."
+        )
+    return dtype
+
+
+def _validate_shape(shape: tuple[int, ...] | list[int]) -> tuple[int, ...]:
+    """Validate logical shape and normalize it to tuple[int, ...]."""
+    if isinstance(shape, list):
+        shape = tuple(shape)
+    if not isinstance(shape, tuple):
+        raise ValueError(
+            f"Shape must be tuple[int, ...], got {type(shape).__name__}: {shape!r}."
+        )
+    for dim in shape:
+        if isinstance(dim, bool) or not isinstance(dim, int):
+            raise ValueError(
+                f"Shape dimensions must be positive integers, got {shape!r}."
+            )
+        if dim <= 0:
+            raise ValueError(
+                f"Shape dimensions must be positive integers, got {shape!r}."
+            )
+    return shape
+
+
+def _numel(shape: tuple[int, ...]) -> int:
+    """Total element count. Empty shape () is a scalar with 1 element."""
+    if len(shape) == 0:
+        return 1
+    return math.prod(shape)
+
+
+def _normalize_device(device: Device | str) -> Device:
+    if isinstance(device, Device):
+        return device
+    if isinstance(device, str):
+        lowered = device.lower()
+        if lowered == "host":
+            return Device.HOST
+        if lowered == "cuda":
+            return Device.CUDA
+        raise ValueError(
+            f"Unsupported device {device!r}: expected Device.HOST or Device.CUDA."
+        )
+    raise TypeError(f"Device must be Device or str, got {type(device).__name__}.")
+
+
+def _require_tensor(value: Any, what: str) -> TensorValue:
+    if not isinstance(value, TensorValue):
+        raise TypeError(f"{what} must be a TensorValue, got {type(value).__name__}.")
+    return value
+
+
+def _require_same_device(tensors: list[TensorValue], op_name: str) -> None:
+    """Reject compute across host and cuda when device metadata exists."""
+    devices = {
+        t.storage.device for t in tensors if t.storage is not None
+    }
+    if len(devices) > 1:
+        desc = ", ".join(
+            f"{t.name}@{t.storage.device.value}"
+            for t in tensors
+            if t.storage is not None
+        )
+        raise ValueError(f"{op_name} requires tensors on the same device, got: {desc}.")
+
+
+def _resolve_device(tensors: list[TensorValue]) -> Device:
+    """Pick the device for a fresh compute result."""
+    for t in tensors:
+        if t.storage is not None:
+            return t.storage.device
+    return Device.CUDA
+
+
+def _fmt_name(name: str) -> str:
+    return name if name.startswith("%") else f"%{name}"
+
+
+def _fmt_tensor_type(t: TensorValue) -> str:
+    shape_str = ",".join(str(d) for d in t.shape)
+    return f"{t.dtype}[{shape_str}]"
+
+
 @dataclass
 class Graph:
+    """Owns the computation: inputs, op nodes in construction order, outputs."""
+
     inputs: list[TensorValue] = field(default_factory=list)
     nodes: list[OpNode] = field(default_factory=list)
     outputs: list[TensorValue] = field(default_factory=list)
+    _next_id: int = field(default=0, repr=False, compare=False)
+    _next_storage_id: int = field(default=0, repr=False, compare=False)
+
+    # -- internal helpers -------------------------------------------------
+
+    def _used_value_names(self) -> set[str]:
+        names = {t.name for t in self.inputs}
+        for node in self.nodes:
+            for t in node.inputs + node.outputs:
+                names.add(t.name)
+        for t in self.outputs:
+            names.add(t.name)
+        return names
+
+    def _fresh_value_name(self) -> str:
+        used = self._used_value_names()
+        while True:
+            name = f"%{self._next_id}"
+            self._next_id += 1
+            if name not in used:
+                return name
+
+    def _fresh_storage(self, device: Device) -> Storage:
+        used = {t.storage.name for t in self._all_tensors() if t.storage is not None}
+        while True:
+            name = f"s{self._next_storage_id}"
+            self._next_storage_id += 1
+            if name not in used:
+                return Storage(name=name, device=device)
+
+    def _all_tensors(self) -> list[TensorValue]:
+        tensors: list[TensorValue] = list(self.inputs)
+        for node in self.nodes:
+            tensors.extend(node.outputs)
+        return tensors
+
+    def _append_node(
+        self,
+        op_type: OpType,
+        inputs: list[TensorValue],
+        output_shape: tuple[int, ...],
+        output_dtype: str,
+        output_storage: Storage,
+        attrs: Optional[dict[str, Any]] = None,
+    ) -> TensorValue:
+        """Create output value + node, link producer, append, return value."""
+        out = TensorValue(
+            name=self._fresh_value_name(),
+            shape=output_shape,
+            dtype=output_dtype,
+            storage=output_storage,
+            producer=None,
+        )
+        node = OpNode(
+            op_type=op_type,
+            inputs=list(inputs),
+            outputs=[out],
+            attrs=dict(attrs) if attrs else {},
+        )
+        out.producer = node
+        self.nodes.append(node)
+        return out
+
+    # -- graph inputs -----------------------------------------------------
+
+    def input(
+        self,
+        name: str,
+        shape: tuple[int, ...],
+        device: Device | str = Device.CUDA,
+        dtype: str = "float32",
+    ) -> TensorValue:
+        """Create a graph input (no OpNode, producer=None)."""
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"Input name must be a non-empty string, got {name!r}.")
+        if name in self._used_value_names():
+            raise ValueError(f"Duplicate tensor name {name!r} in graph.")
+        _validate_dtype(dtype)
+        clean_shape = _validate_shape(shape)
+        clean_device = _normalize_device(device)
+        storage = Storage(name=f"{name}_storage", device=clean_device)
+        tensor = TensorValue(
+            name=name,
+            shape=clean_shape,
+            dtype=dtype,
+            storage=storage,
+            producer=None,
+        )
+        self.inputs.append(tensor)
+        return tensor
+
+    # -- binary / unary ops -----------------------------------------------
+
+    def matmul(self, a: TensorValue, b: TensorValue) -> TensorValue:
+        """Rank-2 only: (M, K) @ (K, N) -> (M, N)."""
+        _require_tensor(a, "matmul lhs")
+        _require_tensor(b, "matmul rhs")
+        _validate_dtype(a.dtype)
+        _validate_dtype(b.dtype)
+        if len(a.shape) != 2 or len(b.shape) != 2:
+            raise ValueError(
+                f"MatMul requires rank-2 operands, got {a.shape} and {b.shape}."
+            )
+        if a.shape[1] != b.shape[0]:
+            raise ValueError(
+                f"MatMul inner dimensions mismatch: {a.shape} @ {b.shape} "
+                f"(K={a.shape[1]} != {b.shape[0]})."
+            )
+        _require_same_device([a, b], "MatMul")
+        device = _resolve_device([a, b])
+        out_shape = (a.shape[0], b.shape[1])
+        return self._append_node(
+            OpType.MATMUL, [a, b], out_shape, "float32",
+            self._fresh_storage(device),
+        )
+
+    def bias_add(self, matrix: TensorValue, bias: TensorValue) -> TensorValue:
+        """Epilogue case: (M, N) + (N,) -> (M, N)."""
+        _require_tensor(matrix, "bias_add matrix")
+        _require_tensor(bias, "bias_add bias")
+        _validate_dtype(matrix.dtype)
+        _validate_dtype(bias.dtype)
+        if len(matrix.shape) != 2:
+            raise ValueError(
+                f"BiasAdd requires a rank-2 matrix, got {matrix.shape}."
+            )
+        if len(bias.shape) != 1:
+            raise ValueError(
+                f"BiasAdd requires a rank-1 bias, got {bias.shape}."
+            )
+        if bias.shape[0] != matrix.shape[1]:
+            raise ValueError(
+                f"BiasAdd shape mismatch: matrix {matrix.shape} with bias {bias.shape} "
+                f"(expected bias dim {matrix.shape[1]})."
+            )
+        _require_same_device([matrix, bias], "BiasAdd")
+        device = _resolve_device([matrix, bias])
+        return self._append_node(
+            OpType.BIAS_ADD, [matrix, bias], tuple(matrix.shape), "float32",
+            self._fresh_storage(device),
+        )
+
+    def add(self, x: TensorValue, y: TensorValue) -> TensorValue:
+        """Elementwise add; shapes must match exactly (no broadcasting yet)."""
+        _require_tensor(x, "add lhs")
+        _require_tensor(y, "add rhs")
+        _validate_dtype(x.dtype)
+        _validate_dtype(y.dtype)
+        if tuple(x.shape) != tuple(y.shape):
+            raise ValueError(
+                f"Add requires identical shapes, got {x.shape} and {y.shape}."
+            )
+        _require_same_device([x, y], "Add")
+        device = _resolve_device([x, y])
+        return self._append_node(
+            OpType.ADD, [x, y], tuple(x.shape), "float32",
+            self._fresh_storage(device),
+        )
+
+    def multiply(self, x: TensorValue, y: TensorValue) -> TensorValue:
+        """Elementwise multiply; shapes must match exactly."""
+        _require_tensor(x, "multiply lhs")
+        _require_tensor(y, "multiply rhs")
+        _validate_dtype(x.dtype)
+        _validate_dtype(y.dtype)
+        if tuple(x.shape) != tuple(y.shape):
+            raise ValueError(
+                f"Multiply requires identical shapes, got {x.shape} and {y.shape}."
+            )
+        _require_same_device([x, y], "Multiply")
+        device = _resolve_device([x, y])
+        return self._append_node(
+            OpType.MULTIPLY, [x, y], tuple(x.shape), "float32",
+            self._fresh_storage(device),
+        )
+
+    def relu(self, x: TensorValue) -> TensorValue:
+        """Elementwise ReLU; preserves shape for any rank."""
+        _require_tensor(x, "relu input")
+        _validate_dtype(x.dtype)
+        device = _resolve_device([x])
+        return self._append_node(
+            OpType.RELU, [x], tuple(x.shape), "float32",
+            self._fresh_storage(device),
+        )
+
+    def gelu(self, x: TensorValue) -> TensorValue:
+        """Elementwise GELU; preserves shape for any rank."""
+        _require_tensor(x, "gelu input")
+        _validate_dtype(x.dtype)
+        device = _resolve_device([x])
+        return self._append_node(
+            OpType.GELU, [x], tuple(x.shape), "float32",
+            self._fresh_storage(device),
+        )
+
+    def reshape(
+        self, x: TensorValue, new_shape: tuple[int, ...]
+    ) -> TensorValue:
+        """Logical reshape/view; total elements must match, storage is reused."""
+        _require_tensor(x, "reshape input")
+        _validate_dtype(x.dtype)
+        clean = _validate_shape(new_shape)
+        if _numel(tuple(x.shape)) != _numel(clean):
+            raise ValueError(
+                f"Reshape element count mismatch: {tuple(x.shape)} "
+                f"({_numel(tuple(x.shape))} elements) cannot become "
+                f"{clean} ({_numel(clean)} elements)."
+            )
+        if x.storage is None:
+            raise ValueError("Reshape requires an input with Storage metadata.")
+        out = TensorValue(
+            name=self._fresh_value_name(),
+            shape=clean,
+            dtype=x.dtype,
+            storage=x.storage,  # SAME object, no new allocation.
+            producer=None,
+        )
+        node = OpNode(
+            op_type=OpType.RESHAPE,
+            inputs=[x],
+            outputs=[out],
+            attrs={"shape": clean},
+        )
+        out.producer = node
+        self.nodes.append(node)
+        return out
+
+    def view(self, x: TensorValue, new_shape: tuple[int, ...]) -> TensorValue:
+        """Alias for reshape (view shares the same Storage object)."""
+        return self.reshape(x, new_shape)
+
+    # -- outputs ----------------------------------------------------------
+
+    def set_outputs(self, outputs: list[TensorValue]) -> None:
+        """Designate which tensors are graph outputs."""
+        if not isinstance(outputs, (list, tuple)):
+            raise TypeError("Outputs must be a list of TensorValues.")
+        for t in outputs:
+            _require_tensor(t, "graph output")
+        self.outputs = list(outputs)
+
+    # -- printing ---------------------------------------------------------
+
+    def __str__(self) -> str:
+        lines: list[str] = []
+        for t in self.inputs:
+            device_str = (
+                t.storage.device.value
+                if t.storage is not None and t.storage.device is not None
+                else "unknown"
+            )
+            lines.append(
+                f"{_fmt_name(t.name)} = Input : {_fmt_tensor_type(t)} @ {device_str}"
+            )
+        for node in self.nodes:
+            op_name = _OP_DISPLAY.get(node.op_type, node.op_type.value)
+            in_names = ", ".join(_fmt_name(t.name) for t in node.inputs)
+            if len(node.outputs) == 1:
+                out = node.outputs[0]
+                device_suffix = ""
+                if out.storage is not None and out.storage.device is not None:
+                    device_suffix = f" @ {out.storage.device.value}"
+                lines.append(
+                    f"{_fmt_name(out.name)} = {op_name}({in_names}) : "
+                    f"{_fmt_tensor_type(out)}{device_suffix}"
+                )
+            elif len(node.outputs) == 0:
+                lines.append(f"{op_name}({in_names})")
+            else:
+                out_names = ", ".join(_fmt_name(t.name) for t in node.outputs)
+                lines.append(f"{out_names} = {op_name}({in_names})")
+        if self.outputs:
+            out_names = ", ".join(_fmt_name(t.name) for t in self.outputs)
+            lines.append(f"return {out_names}")
+        return "\n".join(lines)

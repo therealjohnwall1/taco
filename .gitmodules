@@ -1,3 +1,6 @@
 [submodule "reference/tinygrad"]
 	path = reference/tinygrad
 	url = git@github.com:tinygrad/tinygrad.git
+[submodule "reference/triton"]
+	path = reference/triton
+	url = git@github.com:triton-lang/triton.git

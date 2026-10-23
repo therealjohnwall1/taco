@@ -464,6 +464,38 @@ class Graph:
         return counts
 
 
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize graph structure and shapes to a JSON-compatible dictionary."""
+        def tensor_data(t: TensorValue) -> dict[str, Any]:
+            return {
+                "name": t.name,
+                "shape": list(t.shape),
+                "dtype": t.dtype,
+                "device": None if t.storage is None else t.storage.device.value,
+            }
+
+        def attr_data(value: Any) -> Any:
+            if isinstance(value, np.ndarray):
+                return {"shape": list(value.shape), "dtype": str(value.dtype), "value": value.tolist()}
+            if isinstance(value, tuple):
+                return list(value)
+            return value
+
+        return {
+            "inputs": [tensor_data(t) for t in self.inputs],
+            "nodes": [
+                {
+                    "op_type": node.op_type.value,
+                    "inputs": [t.name for t in node.inputs],
+                    "outputs": [tensor_data(t) for t in node.outputs],
+                    "attrs": {key: attr_data(value) for key, value in node.attrs.items()},
+                }
+                for node in self.nodes
+            ],
+            "outputs": [t.name for t in self.outputs],
+        }
+
     def topological_sort(self) -> list[OpNode]:
         """Return nodes in dependency order and reject malformed cyclic graphs."""
         nodes = list(self.nodes)

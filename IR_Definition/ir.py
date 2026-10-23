@@ -463,6 +463,36 @@ class Graph:
             counts[key] = counts.get(key, 0) + 1
         return counts
 
+
+    def topological_sort(self) -> list[OpNode]:
+        """Return nodes in dependency order and reject malformed cyclic graphs."""
+        nodes = list(self.nodes)
+        node_set = set(map(id, nodes))
+        state: dict[int, int] = {}
+        ordered: list[OpNode] = []
+
+        def visit(node: OpNode) -> None:
+            marker = state.get(id(node), 0)
+            if marker == 1:
+                raise ValueError("Graph contains a cyclic producer dependency.")
+            if marker == 2:
+                return
+            state[id(node)] = 1
+            for value in node.inputs:
+                producer = value.producer
+                if producer is not None and id(producer) in node_set:
+                    visit(producer)
+            state[id(node)] = 2
+            ordered.append(node)
+
+        for node in nodes:
+            visit(node)
+        return ordered
+
+    def validate_acyclic(self) -> None:
+        """Validate the graph invariant required by optimizers and backends."""
+        self.topological_sort()
+
     # -- outputs ----------------------------------------------------------
 
     def set_outputs(self, outputs: list[TensorValue]) -> None:

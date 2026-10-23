@@ -27,3 +27,16 @@ def test_validate_acyclic_detects_mutated_cycle():
         assert "cyclic" in str(exc)
     else:
         raise AssertionError("expected cycle detection")
+
+
+def test_graph_serialization_to_dict_representation():
+    g = Graph()
+    x = g.input("x", (2, 2))
+    y = g.relu(x)
+    g.set_outputs([y])
+    data = g.to_dict()
+    assert data["inputs"][0]["name"] == "x"
+    assert data["inputs"][0]["shape"] == [2, 2]
+    assert data["nodes"][0]["op_type"] == "relu"
+    assert data["nodes"][0]["inputs"] == ["x"]
+    assert data["outputs"] == [y.name]

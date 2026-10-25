@@ -16,6 +16,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from IR_Definition.validation import DTypeError, ShapeMismatchError
+
 
 class Device(Enum):
     """Logical device where a tensor lives. Metadata only."""
@@ -84,7 +86,7 @@ class OpNode:
 def _validate_dtype(dtype: str) -> str:
     """Only float32 is supported; raise instead of converting."""
     if dtype != _SUPPORTED_DTYPE:
-        raise ValueError(
+        raise DTypeError(
             f"Unsupported dtype {dtype!r}: only 'float32' is supported."
         )
     return dtype
@@ -100,11 +102,11 @@ def _validate_shape(shape: tuple[int, ...] | list[int]) -> tuple[int, ...]:
         )
     for dim in shape:
         if isinstance(dim, bool) or not isinstance(dim, int):
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Shape dimensions must be positive integers, got {shape!r}."
             )
         if dim <= 0:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Shape dimensions must be positive integers, got {shape!r}."
             )
     return shape
@@ -322,11 +324,11 @@ class Graph:
         _validate_dtype(a.dtype)
         _validate_dtype(b.dtype)
         if len(a.shape) != 2 or len(b.shape) != 2:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"MatMul requires rank-2 operands, got {a.shape} and {b.shape}."
             )
         if a.shape[1] != b.shape[0]:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"MatMul inner dimensions mismatch: {a.shape} @ {b.shape} "
                 f"(K={a.shape[1]} != {b.shape[0]})."
             )
@@ -345,15 +347,15 @@ class Graph:
         _validate_dtype(matrix.dtype)
         _validate_dtype(bias.dtype)
         if len(matrix.shape) != 2:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"BiasAdd requires a rank-2 matrix, got {matrix.shape}."
             )
         if len(bias.shape) != 1:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"BiasAdd requires a rank-1 bias, got {bias.shape}."
             )
         if bias.shape[0] != matrix.shape[1]:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"BiasAdd shape mismatch: matrix {matrix.shape} with bias {bias.shape} "
                 f"(expected bias dim {matrix.shape[1]})."
             )
@@ -371,7 +373,7 @@ class Graph:
         _validate_dtype(x.dtype)
         _validate_dtype(y.dtype)
         if tuple(x.shape) != tuple(y.shape):
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Add requires identical shapes, got {x.shape} and {y.shape}."
             )
         _require_same_device([x, y], "Add")
@@ -388,7 +390,7 @@ class Graph:
         _validate_dtype(x.dtype)
         _validate_dtype(y.dtype)
         if tuple(x.shape) != tuple(y.shape):
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Multiply requires identical shapes, got {x.shape} and {y.shape}."
             )
         _require_same_device([x, y], "Multiply")
@@ -426,7 +428,7 @@ class Graph:
         _validate_dtype(x.dtype)
         clean = _validate_shape(new_shape)
         if _numel(tuple(x.shape)) != _numel(clean):
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Reshape element count mismatch: {tuple(x.shape)} "
                 f"({_numel(tuple(x.shape))} elements) cannot become "
                 f"{clean} ({_numel(clean)} elements)."

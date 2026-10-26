@@ -54,3 +54,18 @@ def test_graph_clone_preserves_structure_without_sharing_nodes():
     assert copied.outputs[0].shape == (2, 4)
     copied.relu(copied.outputs[0])
     assert len(copied.nodes) == len(g.nodes) + 1
+
+
+def test_shape_validation_error_includes_actual_shapes():
+    from IR_Definition.validation import ShapeMismatchError
+
+    g = Graph()
+    a = g.input("a", (2, 3))
+    b = g.input("b", (4, 5))
+    try:
+        g.matmul(a, b)
+    except ShapeMismatchError as exc:
+        assert "(2, 3)" in str(exc)
+        assert "(4, 5)" in str(exc)
+    else:
+        raise AssertionError("expected ShapeMismatchError")

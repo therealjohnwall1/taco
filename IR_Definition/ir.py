@@ -466,6 +466,12 @@ class Graph:
 
     # -- printing ---------------------------------------------------------
 
+    def __repr__(self) -> str:
+        return (
+            f"Graph(inputs={len(self.inputs)}, nodes={len(self.nodes)}, "
+            f"outputs={len(self.outputs)})"
+        )
+
     def __str__(self) -> str:
         lines: list[str] = []
         for t in self.inputs:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from IR_Definition.ir import Graph, OpType
+from IR_Definition.ir import Graph, OpNode, OpType
 
 F32 = np.dtype(np.float32)
 
@@ -36,16 +36,33 @@ def _bind_inputs(graph: Graph, inputs: dict[str, np.ndarray]) -> dict[str, np.nd
     return bound
 
 
-def _eval_node(op: OpType, args: list[np.ndarray]) -> np.ndarray:
-    match op:
+def _gelu(x: np.ndarray) -> np.ndarray:
+    half = np.float32(0.5)
+    k1 = np.float32(0.7978845608028654)
+    k2 = np.float32(0.044715)
+    one = np.float32(1.0)
+    inner = k1 * (x + k2 * x * x * x)
+    return half * x * (one + np.tanh(inner))
+
+
+def _eval_node(node: OpNode, args: list[np.ndarray]) -> np.ndarray:
+    match node.op_type:
         case OpType.MATMUL:
             return np.matmul(args[0], args[1])
         case OpType.BIAS_ADD:
             return args[0] + args[1]
+        case OpType.ADD:
+            return args[0] + args[1]
+        case OpType.MULTIPLY:
+            return args[0] * args[1]
         case OpType.RELU:
             return np.maximum(args[0], np.float32(0.0))
+        case OpType.GELU:
+            return _gelu(args[0])
+        case OpType.RESHAPE:
+            return np.reshape(args[0], node.outputs[0].shape)
         case _:
-            raise NotImplementedError(f"No reference evaluation for {op}.")
+            raise NotImplementedError(f"No reference evaluation for {node.op_type}.")
 
 
 def execute(graph: Graph, inputs: dict[str, np.ndarray]) -> list[np.ndarray]:
@@ -62,7 +79,7 @@ def execute(graph: Graph, inputs: dict[str, np.ndarray]) -> list[np.ndarray]:
         except KeyError as e:
             raise ValueError(f"Node {node.op_type} has unbound input {e}.") from e
         out = node.outputs[0]
-        result = _eval_node(node.op_type, args)
+        result = _eval_node(node, args)
         values[out.name] = np.array(result, dtype=F32, copy=True, order="C")
     try:
         return [values[t.name] for t in graph.outputs]

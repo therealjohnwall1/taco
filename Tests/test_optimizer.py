@@ -231,3 +231,30 @@ def test_default_optimizer_simplifies_and_preserves_result():
     optimize(g)
     (out,) = execute(g, {"X": np.ones((2, 2), np.float32)})
     np.testing.assert_allclose(out, np.ones((2, 2), np.float32))
+
+
+def test_pass_manager_tracks_node_statistics_and_iterations():
+    from optimizer import DeadCodeElimination, PassManager
+
+    g = Graph()
+    x = g.input("x", (2, 2))
+    used = g.relu(x)
+    unused = g.gelu(x)
+    assert unused.name != used.name
+    g.set_outputs([used])
+    manager = PassManager([DeadCodeElimination()])
+    assert manager.run(g)
+    assert manager.stats[0].pass_name == "dce"
+    assert manager.stats[0].nodes_removed == 1
+    assert manager.stats[-1].iteration == 1
+
+
+def test_pass_manager_rejects_nonpositive_iteration_bound():
+    from optimizer import PassManager
+
+    try:
+        PassManager([]).run(Graph(), max_iter=0)
+    except ValueError as exc:
+        assert "max_iter" in str(exc)
+    else:
+        raise AssertionError("expected max_iter validation")

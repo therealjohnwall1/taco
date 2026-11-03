@@ -1,6 +1,6 @@
 """Graph IR optimizer: shape-preserving passes over the existing IR."""
 
-from .manager import PassManager, optimize
+from .manager import PassManager, PassStats, optimize
 from .passes import (
     AlgebraicSimplification,
     CommonSubexpressionElimination,
@@ -13,6 +13,7 @@ __all__ = [
     "Pass",
     "AlgebraicSimplification",
     "PassManager",
+    "PassStats",
     "DeadCodeElimination",
     "ConstantFolding",
     "CommonSubexpressionElimination",

@@ -40,3 +40,17 @@ def test_graph_serialization_to_dict_representation():
     assert data["nodes"][0]["op_type"] == "relu"
     assert data["nodes"][0]["inputs"] == ["x"]
     assert data["outputs"] == [y.name]
+
+
+def test_graph_clone_preserves_structure_without_sharing_nodes():
+    g = Graph()
+    x = g.input("x", (2, 3))
+    w = g.input("w", (3, 4))
+    y = g.relu(g.matmul(x, w))
+    g.set_outputs([y])
+    copied = g.clone()
+    assert copied.count_ops() == g.count_ops()
+    assert copied.nodes[0] is not g.nodes[0]
+    assert copied.outputs[0].shape == (2, 4)
+    copied.relu(copied.outputs[0])
+    assert len(copied.nodes) == len(g.nodes) + 1

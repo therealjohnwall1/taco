@@ -500,40 +500,40 @@ class Graph:
     def clone(self) -> "Graph":
         """Deep-copy graph connectivity so optimization need not mutate the original."""
         cloned = Graph()
-        values: dict[TensorValue, TensorValue] = {}
+        values: dict[int, TensorValue] = {}
         for tensor in self.inputs:
             assert tensor.storage is not None
-            values[tensor] = cloned.input(
+            values[id(tensor)] = cloned.input(
                 tensor.name,
                 tuple(tensor.shape),
                 device=tensor.storage.device,
                 dtype=tensor.dtype,
             )
         for node in self.topological_sort():
-            inputs = [values[t] for t in node.inputs]
+            inputs = [values[id(t)] for t in node.inputs]
             if node.op_type == OpType.CONSTANT:
-                values[node.outputs[0]] = cloned.constant(
+                values[id(node.outputs[0])] = cloned.constant(
                     np.array(node.attrs["value"], dtype=np.float32, copy=True),
                     device=node.outputs[0].storage.device if node.outputs[0].storage else Device.CUDA,
                     name=node.outputs[0].name,
                 )
             elif node.op_type == OpType.MATMUL:
-                values[node.outputs[0]] = cloned.matmul(inputs[0], inputs[1])
+                values[id(node.outputs[0])] = cloned.matmul(inputs[0], inputs[1])
             elif node.op_type == OpType.BIAS_ADD:
-                values[node.outputs[0]] = cloned.bias_add(inputs[0], inputs[1])
+                values[id(node.outputs[0])] = cloned.bias_add(inputs[0], inputs[1])
             elif node.op_type == OpType.ADD:
-                values[node.outputs[0]] = cloned.add(inputs[0], inputs[1])
+                values[id(node.outputs[0])] = cloned.add(inputs[0], inputs[1])
             elif node.op_type == OpType.MULTIPLY:
-                values[node.outputs[0]] = cloned.multiply(inputs[0], inputs[1])
+                values[id(node.outputs[0])] = cloned.multiply(inputs[0], inputs[1])
             elif node.op_type == OpType.RELU:
-                values[node.outputs[0]] = cloned.relu(inputs[0])
+                values[id(node.outputs[0])] = cloned.relu(inputs[0])
             elif node.op_type == OpType.GELU:
-                values[node.outputs[0]] = cloned.gelu(inputs[0])
+                values[id(node.outputs[0])] = cloned.gelu(inputs[0])
             elif node.op_type == OpType.RESHAPE:
-                values[node.outputs[0]] = cloned.reshape(inputs[0], tuple(node.attrs["shape"]))
+                values[id(node.outputs[0])] = cloned.reshape(inputs[0], tuple(node.attrs["shape"]))
             else:
                 raise ValueError(f"Cannot clone unsupported op {node.op_type.value}.")
-        cloned.set_outputs([values[t] for t in self.outputs])
+        cloned.set_outputs([values[id(t)] for t in self.outputs])
         return cloned
 
     def topological_sort(self) -> list[OpNode]:

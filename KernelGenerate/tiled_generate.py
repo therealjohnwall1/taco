@@ -2,9 +2,24 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from IR_Definition.ir import OpType, TensorValue
 from KernelGenerate.fusion import GemmEpiloguePlan, match_gemm_epilogue
 from KernelGenerate.tiling import TileConfig, choose_tile_config
+
+
+@dataclass(frozen=True)
+class CodegenOptions:
+    """Small source-generation controls used by tests and debug artifacts."""
+
+    kernel_name: str = "fused_gemm_kernel"
+    emit_metadata: bool = True
+
+    def validate(self) -> "CodegenOptions":
+        if not self.kernel_name.isidentifier():
+            raise ValueError(f"kernel_name must be a valid identifier, got {self.kernel_name!r}")
+        return self
 
 
 def _epilogue_load(
@@ -67,11 +82,13 @@ def _emit_epilogue(plan: GemmEpiloguePlan) -> list[str]:
 def generate_tiled_kernel_source(
     plan: GemmEpiloguePlan,
     config: TileConfig | None = None,
+    options: CodegenOptions | None = None,
 ) -> str:
     """Return Python source for one statically shaped fused GEMM kernel."""
     if config is None:
         config = choose_tile_config(*plan.shape)
     config.validate()
+    options = (options or CodegenOptions()).validate()
 
     m, n, k = plan.shape
     epilogue_params = [f"ep{i}_ptr" for i in range(len(plan.epilogue_inputs))]
@@ -112,15 +129,17 @@ def generate_tiled_kernel_source(
 
     lines = [
         '"""Generated tiled fused GEMM kernel. Do not edit."""',
-        f"# shape: M={m}, N={n}, K={k}",
-        f"# tile: BLOCK_M={config.block_m}, BLOCK_N={config.block_n}, BLOCK_K={config.block_k}, num_warps={config.num_warps}, num_stages={config.num_stages}",
+        *( [
+            f"# shape: M={m}, N={n}, K={k}",
+            f"# tile: BLOCK_M={config.block_m}, BLOCK_N={config.block_n}, BLOCK_K={config.block_k}, num_warps={config.num_warps}, num_stages={config.num_stages}",
+        ] if options.emit_metadata else [] ),
         "",
         "import triton",
         "import triton.language as tl",
         "",
         "",
         "@triton.jit",
-        f"def fused_gemm_kernel({', '.join(params)}, {', '.join(constexprs)}):",
+        f"def {options.kernel_name}({', '.join(params)}, {', '.join(constexprs)}):",
         *body,
         "",
     ]

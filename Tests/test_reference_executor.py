@@ -2,6 +2,8 @@
 
 import numpy as np
 
+import pytest
+
 from DSL import Tensor, gelu, relu
 from IR_Definition.ir import Graph
 from IR_generator import lower_to_ir
@@ -103,3 +105,60 @@ def test_execute_lowered_gelu_graph():
     (out,) = execute(g, feed)
     assert out.shape == (2, 2)
     assert out.dtype == np.float32
+
+
+def _two_by_two():
+    g = Graph()
+    a = g.input("A", (2, 2))
+    b = g.input("B", (2, 2))
+    g.set_outputs([g.add(a, b)])
+    return g
+
+
+def test_execute_rejects_missing_and_extra_inputs():
+    g = _two_by_two()
+    with pytest.raises(ValueError, match="missing"):
+        execute(g, {"A": _rand((2, 2), 0)})
+    with pytest.raises(ValueError, match="unexpected"):
+        execute(g, {"A": _rand((2, 2), 0), "B": _rand((2, 2), 1), "C": _rand((2, 2), 2)})
+
+
+def test_execute_rejects_bad_input_values():
+    g = _two_by_two()
+    good = {"A": _rand((2, 2), 0), "B": _rand((2, 2), 1)}
+    bad_dtype = dict(good, B=np.zeros((2, 2), np.float64))
+    with pytest.raises(ValueError, match="float32"):
+        execute(g, bad_dtype)
+    bad_shape = dict(good, B=_rand((2, 3), 1))
+    with pytest.raises(ValueError, match="shape"):
+        execute(g, bad_shape)
+    bad_type = dict(good, B=[[1.0]])
+    with pytest.raises(TypeError, match="np.ndarray"):
+        execute(g, bad_type)
+    with pytest.raises(TypeError):
+        execute(g, [1, 2])
+
+
+def test_execute_rejects_outputless_graph():
+    g = Graph()
+    g.input("A", (2, 2))
+    with pytest.raises(ValueError, match="no outputs"):
+        execute(g, {"A": _rand((2, 2), 0)})
+
+
+def test_execute_passthrough_input_output():
+    g = Graph()
+    a = g.input("A", (2, 2))
+    g.set_outputs([a])
+    A = _rand((2, 2), 0)
+    (out,) = execute(g, {"A": A})
+    np.testing.assert_array_equal(out, A)
+
+
+def test_execute_results_are_independent_copies():
+    g = _two_by_two()
+    feed = {"A": _rand((2, 2), 0), "B": _rand((2, 2), 1)}
+    first = execute(g, feed)[0]
+    first[:] = 0
+    second = execute(g, feed)[0]
+    np.testing.assert_allclose(second, feed["A"] + feed["B"], rtol=1e-6, atol=1e-7)

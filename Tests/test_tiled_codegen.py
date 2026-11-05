@@ -84,3 +84,17 @@ def test_standalone_elementwise_kernel_generation():
         compile(src, "<elementwise>", "exec")
         assert "tl.program_id" in src
     assert "bias_ptr" in generate_elementwise_kernel_source(OpType.BIAS_ADD, (8, 16))
+
+
+def test_codegen_options_customize_name_and_metadata():
+    from KernelGenerate.tiled_generate import CodegenOptions
+
+    plan = match_gemm_epilogue(bias_gelu_graph())
+    src = generate_tiled_kernel_source(
+        plan,
+        TileConfig(32, 64, 16, 4, 2),
+        CodegenOptions(kernel_name="debug_kernel", emit_metadata=False),
+    )
+    assert "def debug_kernel" in src
+    assert "# shape:" not in src
+    compile(src, "<generated>", "exec")

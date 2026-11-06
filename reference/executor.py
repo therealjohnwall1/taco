@@ -47,31 +47,44 @@ def _matmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 def _gelu(x: np.ndarray) -> np.ndarray:
     half = np.float32(0.5)
-    k1 = np.float32(0.7978845608028654)
-    k2 = np.float32(0.044715)
+    root_two_over_pi = np.float32(0.7978845608028654)
+    cubic = np.float32(0.044715)
     one = np.float32(1.0)
-    inner = k1 * (x + k2 * x * x * x)
+    inner = root_two_over_pi * (x + cubic * x * x * x)
     return half * x * (one + np.tanh(inner))
 
 
-def _eval_node(node: OpNode, args: list[np.ndarray]) -> np.ndarray:
+def _run_node(node: OpNode, values: dict[str, np.ndarray]) -> None:
+    if len(node.outputs) != 1:
+        raise NotImplementedError("Only single-output nodes are supported.")
+    try:
+        args = [values[t.name] for t in node.inputs]
+    except KeyError as e:
+        raise ValueError(f"Node {node.op_type} has unbound input {e}.") from e
+    out = node.outputs[0]
     match node.op_type:
         case OpType.MATMUL:
-            return _matmul(args[0], args[1])
-        case OpType.BIAS_ADD:
-            return args[0] + args[1]
-        case OpType.ADD:
-            return args[0] + args[1]
+            result = _matmul(args[0], args[1])
+        case OpType.BIAS_ADD | OpType.ADD:
+            result = args[0] + args[1]
         case OpType.MULTIPLY:
-            return args[0] * args[1]
+            result = args[0] * args[1]
         case OpType.RELU:
-            return np.maximum(args[0], np.float32(0.0))
+            result = np.maximum(args[0], np.float32(0.0))
         case OpType.GELU:
-            return _gelu(args[0])
+            result = _gelu(args[0])
         case OpType.RESHAPE:
-            return np.reshape(args[0], node.outputs[0].shape)
+            result = np.reshape(args[0], out.shape)
         case _:
             raise NotImplementedError(f"No reference evaluation for {node.op_type}.")
+    values[out.name] = np.array(result, dtype=F32, copy=True, order="C")
+
+
+def _collect_outputs(graph: Graph, values: dict[str, np.ndarray]) -> list[np.ndarray]:
+    try:
+        return [values[t.name] for t in graph.outputs]
+    except KeyError as e:
+        raise ValueError(f"Graph output {e} was never computed.") from e
 
 
 def execute(graph: Graph, inputs: dict[str, np.ndarray]) -> list[np.ndarray]:
@@ -81,16 +94,5 @@ def execute(graph: Graph, inputs: dict[str, np.ndarray]) -> list[np.ndarray]:
         raise ValueError("Graph has no outputs; call set_outputs first.")
     values = _bind_inputs(graph, inputs)
     for node in graph.nodes:
-        if len(node.outputs) != 1:
-            raise NotImplementedError("Only single-output nodes are supported.")
-        try:
-            args = [values[t.name] for t in node.inputs]
-        except KeyError as e:
-            raise ValueError(f"Node {node.op_type} has unbound input {e}.") from e
-        out = node.outputs[0]
-        result = _eval_node(node, args)
-        values[out.name] = np.array(result, dtype=F32, copy=True, order="C")
-    try:
-        return [values[t.name] for t in graph.outputs]
-    except KeyError as e:
-        raise ValueError(f"Graph output {e} was never computed.") from e
+        _run_node(node, values)
+    return _collect_outputs(graph, values)

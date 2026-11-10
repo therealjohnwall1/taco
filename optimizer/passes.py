@@ -95,3 +95,70 @@ class DeadCodeElimination(Pass):
             return False
         graph.nodes = [n for n in graph.nodes if id(n) in live]
         return len(graph.nodes) != before
+
+
+_COMMUTATIVE = (OpType.ADD, OpType.MULTIPLY)
+
+
+def _cse_key(node, inputs: list[TensorValue]):
+    if node.op_type == OpType.CONSTANT:
+        value = node.attrs.get("value")
+        blob = value.tobytes() if isinstance(value, np.ndarray) else repr(value)
+        out = node.outputs[0]
+        return (OpType.CONSTANT, tuple(out.shape), out.dtype, blob)
+    if len(node.outputs) != 1:
+        return None
+    if node.op_type in _COMMUTATIVE:
+        in_key = tuple(sorted(id(t) for t in inputs))
+    else:
+        in_key = tuple(id(t) for t in inputs)
+    if node.op_type == OpType.RESHAPE:
+        attrs_key = (tuple(node.attrs.get("shape", ())),)
+    elif not node.attrs:
+        attrs_key = ()
+    else:
+        attrs_key = tuple(sorted((k, repr(v)) for k, v in node.attrs.items()))
+    out = node.outputs[0]
+    return (node.op_type, in_key, attrs_key, tuple(out.shape), out.dtype)
+
+
+class CommonSubexpressionElimination(Pass):
+    """Reuse the first computation when an identical op reappears."""
+
+    name = "cse"
+
+    def run(self, graph: Graph) -> bool:
+        if not graph.nodes:
+            return False
+        canonical: dict[int, TensorValue] = {}
+        seen: dict = {}
+        new_nodes = []
+        changed = False
+        for node in graph.nodes:
+            if len(node.outputs) != 1:
+                new_nodes.append(node)
+                continue
+            rewritten = [canonical.get(id(t), t) for t in node.inputs]
+            if any(n is not o for n, o in zip(rewritten, node.inputs)):
+                node.inputs = rewritten
+                changed = True
+            key = _cse_key(node, rewritten)
+            if key is None:
+                new_nodes.append(node)
+                canonical[id(node.outputs[0])] = node.outputs[0]
+                continue
+            if key in seen:
+                canonical[id(node.outputs[0])] = seen[key]
+                changed = True
+                continue
+            seen[key] = node.outputs[0]
+            canonical[id(node.outputs[0])] = node.outputs[0]
+            new_nodes.append(node)
+        new_outputs = [canonical.get(id(t), t) for t in graph.outputs]
+        if any(n is not o for n, o in zip(new_outputs, graph.outputs)):
+            graph.outputs = new_outputs
+            changed = True
+        if len(new_nodes) != len(graph.nodes):
+            changed = True
+        graph.nodes = new_nodes
+        return changed

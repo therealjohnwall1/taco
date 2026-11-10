@@ -28,12 +28,20 @@ class PassManager:
 
 
 def optimize(graph: Graph, passes: list[Pass] | None = None) -> Graph:
-    from .passes import ConstantFolding, DeadCodeElimination
+    from .passes import (
+        CommonSubexpressionElimination,
+        ConstantFolding,
+        DeadCodeElimination,
+    )
 
     manager = PassManager(
         passes
         if passes is not None
-        else [ConstantFolding(), DeadCodeElimination()]
+        else [
+            CommonSubexpressionElimination(),
+            ConstantFolding(),
+            DeadCodeElimination(),
+        ]
     )
     manager.run(graph)
     return graph

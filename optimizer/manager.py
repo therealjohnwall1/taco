@@ -28,6 +28,12 @@ class PassManager:
 
 
 def optimize(graph: Graph, passes: list[Pass] | None = None) -> Graph:
+    """Run the default pipeline in place and return the same graph.
+
+    Keeps ``graph.inputs`` unchanged so ``reference.executor.execute``
+    accepts the same feed dict before and after optimization. Only
+    ``graph.nodes`` and ``graph.outputs`` are rewritten.
+    """
     from .passes import (
         CommonSubexpressionElimination,
         ConstantFolding,

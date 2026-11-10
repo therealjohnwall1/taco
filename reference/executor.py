@@ -63,6 +63,12 @@ def _run_node(node: OpNode, values: dict[str, np.ndarray]) -> None:
         raise ValueError(f"Node {node.op_type} has unbound input {e}.") from e
     out = node.outputs[0]
     match node.op_type:
+        case OpType.CONSTANT:
+            stored = node.attrs.get("value")
+            if not isinstance(stored, np.ndarray):
+                raise ValueError("Constant node is missing its float32 value.")
+            values[out.name] = np.array(stored, dtype=F32, copy=True, order="C")
+            return
         case OpType.MATMUL:
             result = _matmul(args[0], args[1])
         case OpType.BIAS_ADD | OpType.ADD:

@@ -62,7 +62,10 @@ class ConstantFolding(Pass):
             consts = [_const_value(t) for t in node.inputs]
             if not consts or any(v is None for v in consts):
                 continue
-            folded = _fold_op(node.op_type, consts, tuple(node.outputs[0].shape))  # type: ignore[arg-type]
+            try:
+                folded = _fold_op(node.op_type, consts, tuple(node.outputs[0].shape))  # type: ignore[arg-type]
+            except NotImplementedError:
+                continue
             if tuple(folded.shape) != tuple(node.outputs[0].shape):
                 continue
             node.inputs = []

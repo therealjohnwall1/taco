@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import linecache
+import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Mapping
@@ -64,14 +65,17 @@ class FusedGemmKernel:
         self._kernel = None
         self._triton = None
         self._torch = None
+        self.compile_time_ms: float | None = None
 
     def compile(self) -> "FusedGemmKernel":
         if self._kernel is not None:
             return self
+        compile_started = time.perf_counter()
         key = hashlib.sha256(self.source.encode()).hexdigest()
         if key in _KERNEL_CACHE:
             self._kernel, self._torch, self._triton = _KERNEL_CACHE[key]
             _KERNEL_CACHE.move_to_end(key)
+            self.compile_time_ms = (time.perf_counter() - compile_started) * 1e3
             return self
 
         torch, triton = _import_gpu_runtime()
@@ -90,6 +94,7 @@ class FusedGemmKernel:
         _KERNEL_CACHE[key] = (self._kernel, torch, triton)
         if len(_KERNEL_CACHE) > _KERNEL_CACHE_LIMIT:
             _KERNEL_CACHE.popitem(last=False)
+        self.compile_time_ms = (time.perf_counter() - compile_started) * 1e3
         return self
 
     def _prepare_torch_inputs(self, inputs: Mapping[str, object]) -> dict[str, object]:

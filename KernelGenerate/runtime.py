@@ -16,7 +16,7 @@ from KernelGenerate.tiling import TileConfig, choose_tile_config
 
 
 _KERNEL_CACHE: OrderedDict[str, tuple[object, object, object]] = OrderedDict()
-_KERNEL_CACHE_LIMIT = 32
+_KERNEL_CACHE_LIMIT = 128
 
 
 def clear_kernel_cache() -> None:

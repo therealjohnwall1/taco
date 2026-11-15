@@ -1,0 +1,42 @@
+import pytest
+
+from KernelGenerate.tiling import TileConfig, choose_tile_config, fixed_tile_config
+
+
+def test_small_shapes_use_small_tiles():
+    cfg = choose_tile_config(16, 16, 16)
+    assert cfg.block_m == 16
+    assert cfg.block_n == 16
+    assert cfg.block_k == 16
+    assert cfg.num_warps == 2
+
+
+def test_large_square_shape_uses_larger_tiles():
+    cfg = choose_tile_config(1024, 1024, 1024)
+    assert cfg.block_m == 128
+    assert cfg.block_n == 128
+    assert cfg.block_k == 64
+    assert cfg.num_warps == 8
+    assert cfg.num_stages == 3
+
+
+def test_skinny_output_keeps_narrow_tile():
+    cfg = choose_tile_config(2048, 16, 512)
+    assert cfg.block_m == 128
+    assert cfg.block_n == 16
+
+
+def test_deep_reduction_uses_wider_k_block():
+    assert choose_tile_config(64, 64, 512).block_k == 64
+    assert choose_tile_config(64, 64, 128).block_k == 32
+
+
+def test_fixed_config_is_valid_baseline():
+    assert fixed_tile_config() == TileConfig(128, 128, 32, 8, 3)
+
+
+def test_rejects_invalid_dimensions():
+    with pytest.raises(ValueError):
+        choose_tile_config(0, 16, 16)
+    with pytest.raises(ValueError):
+        TileConfig(17, 16, 16, 4, 2).validate()

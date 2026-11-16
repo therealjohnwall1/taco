@@ -98,3 +98,14 @@ def test_codegen_options_customize_name_and_metadata():
     assert "def debug_kernel" in src
     assert "# shape:" not in src
     compile(src, "<generated>", "exec")
+
+
+def test_tiled_gemm_handles_k_not_divisible_by_block():
+    g = Graph()
+    a = g.input("A", (17, 29))
+    b = g.input("B", (29, 11))
+    g.set_outputs([g.matmul(a, b)])
+    src = generate_tiled_kernel_source(match_gemm_epilogue(g), TileConfig(16, 16, 16, 2, 2))
+    compile(src, "<generated>", "exec")
+    assert "offs_k[None, :] < 29" in src
+    assert "mask=b_mask" in src

@@ -105,3 +105,15 @@ def test_fusion_analysis_reports_rejection_reason():
     assert not analysis.matched
     assert analysis.plan is None
     assert "not a supported fused GEMM" in analysis.reason
+
+
+def test_fusion_pattern_enum_reflects_epilogue_chain():
+    from KernelGenerate.fusion import FusionPattern, match_gemm_epilogue
+
+    assert match_gemm_epilogue(bias_relu_graph()).pattern == FusionPattern.MATMUL_BIAS_RELU
+    g = Graph()
+    a = g.input("A", (4, 8))
+    b = g.input("B", (8, 3))
+    bias = g.input("bias", (3,))
+    g.set_outputs([g.gelu(g.bias_add(g.matmul(a, b), bias))])
+    assert match_gemm_epilogue(g).pattern == FusionPattern.MATMUL_BIAS_GELU

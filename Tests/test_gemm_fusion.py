@@ -1,0 +1,83 @@
+import numpy as np
+import pytest
+
+from IR_Definition.ir import Graph, OpType
+from KernelGenerate.fusion import UnsupportedFusionError, match_gemm_epilogue
+
+
+def bias_relu_graph():
+    g = Graph()
+    a = g.input("A", (4, 3))
+    b = g.input("B", (3, 5))
+    bias = g.input("bias", (5,))
+    g.set_outputs([g.relu(g.bias_add(g.matmul(a, b), bias))])
+    return g
+
+
+def test_matches_matmul_bias_relu_chain():
+    plan = match_gemm_epilogue(bias_relu_graph())
+    assert plan.shape == (4, 5, 3)
+    assert [op.node.op_type for op in plan.epilogues] == [OpType.BIAS_ADD, OpType.RELU]
+    assert [t.name for t in plan.epilogue_inputs] == ["bias"]
+
+
+def test_matches_plain_matmul():
+    g = Graph()
+    out = g.matmul(g.input("A", (2, 3)), g.input("B", (3, 4)))
+    g.set_outputs([out])
+    plan = match_gemm_epilogue(g)
+    assert plan.epilogues == ()
+    assert plan.shape == (2, 4, 3)
+
+
+def test_matches_matrix_epilogue_operand_once():
+    g = Graph()
+    a = g.input("A", (2, 3))
+    b = g.input("B", (3, 2))
+    residual = g.input("R", (2, 2))
+    mm = g.matmul(a, b)
+    added = g.add(mm, residual)
+    g.set_outputs([g.multiply(added, residual)])
+    plan = match_gemm_epilogue(g)
+    assert [op.node.op_type for op in plan.epilogues] == [OpType.ADD, OpType.MULTIPLY]
+    assert [t.name for t in plan.epilogue_inputs] == ["R"]
+
+
+def test_rejects_multiple_outputs():
+    g = Graph()
+    a = g.input("A", (2, 3))
+    b = g.input("B", (3, 2))
+    out = g.matmul(a, b)
+    g.set_outputs([out, g.relu(out)])
+    with pytest.raises(UnsupportedFusionError, match="exactly one"):
+        match_gemm_epilogue(g)
+
+
+def test_rejects_nodes_outside_chain():
+    g = Graph()
+    a = g.input("A", (2, 3))
+    b = g.input("B", (3, 2))
+    out = g.matmul(a, b)
+    g.multiply(out, out)
+    g.set_outputs([g.relu(out)])
+    with pytest.raises(UnsupportedFusionError, match="outside"):
+        match_gemm_epilogue(g)
+
+
+def test_rejects_constant_epilogue_operand():
+    g = Graph()
+    a = g.input("A", (2, 3))
+    b = g.input("B", (3, 2))
+    c = g.constant(np.ones((2, 2), dtype=np.float32))
+    g.set_outputs([g.add(g.matmul(a, b), c)])
+    with pytest.raises(UnsupportedFusionError):
+        match_gemm_epilogue(g)
+
+
+def test_rejects_reshape_chain():
+    g = Graph()
+    a = g.input("A", (2, 3))
+    b = g.input("B", (3, 2))
+    g.set_outputs([g.reshape(g.matmul(a, b), (4, 1))])
+    with pytest.raises(UnsupportedFusionError, match="reshape|does not start"):
+        match_gemm_epilogue(g)

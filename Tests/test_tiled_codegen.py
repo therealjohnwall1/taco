@@ -73,3 +73,14 @@ def test_alignment_hints_only_emit_for_divisible_shapes():
     src = generate_tiled_kernel_source(match_gemm_epilogue(irregular), TileConfig(32, 32, 16, 4, 2))
     assert "tl.max_contiguous" not in src
     compile(src, "<generated>", "exec")
+
+
+def test_standalone_elementwise_kernel_generation():
+    from IR_Definition.ir import OpType
+    from KernelGenerate.elementwise_generate import generate_elementwise_kernel_source
+
+    for op in (OpType.BIAS_ADD, OpType.RELU, OpType.GELU):
+        src = generate_elementwise_kernel_source(op, (8, 16))
+        compile(src, "<elementwise>", "exec")
+        assert "tl.program_id" in src
+    assert "bias_ptr" in generate_elementwise_kernel_source(OpType.BIAS_ADD, (8, 16))

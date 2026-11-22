@@ -135,6 +135,16 @@ def choose_tile_config(m: int, n: int, k: int) -> TileConfig:
     ).validate()
 
 
+def wave_efficiency(m: int, n: int, config: TileConfig, num_sms: int = 80) -> float:
+    """Estimate tail-wave efficiency for a 2D GEMM launch on ``num_sms`` SMs."""
+    if num_sms <= 0:
+        raise ValueError("num_sms must be positive")
+    blocks = config.grid_size(m, n)
+    total_blocks = blocks[0] * blocks[1]
+    waves = (total_blocks + num_sms - 1) // num_sms
+    return total_blocks / (waves * num_sms)
+
+
 def fixed_tile_config() -> TileConfig:
     """Baseline used by benchmarks to isolate the shape-aware heuristic."""
     return TileConfig(

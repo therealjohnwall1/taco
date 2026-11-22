@@ -3,6 +3,37 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
+
+
+class TilePolicy(Enum):
+    """Tile selection strategy used for fused GEMM compilation."""
+
+    FIXED = "fixed"
+    SHAPE_AWARE = "shape_aware"
+
+
+@dataclass(frozen=True)
+class MatrixShape:
+    """Matrix dimensions and simple aspect-ratio classification."""
+
+    m: int
+    n: int
+    k: int
+
+    @property
+    def aspect_ratio(self) -> float:
+        return self.m / self.n
+
+    @property
+    def classification(self) -> str:
+        if self.m >= 4 * self.n:
+            return "tall"
+        if self.n >= 4 * self.m:
+            return "wide"
+        if self.m <= 32 or self.n <= 32:
+            return "skinny"
+        return "square"
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 import pytest
 
-from KernelGenerate.tiling import TileConfig, choose_tile_config, fixed_tile_config
+from KernelGenerate.tiling import TileConfig, choose_tile_config, fixed_tile_config, wave_efficiency
 
 
 def test_small_shapes_use_small_tiles():
@@ -58,7 +58,7 @@ def test_tile_config_reports_shared_memory_and_grid():
 
 
 def test_matrix_shape_classification_and_aspect_ratio():
-    from KernelGenerate.tiling import MatrixShape, TilePolicy
+    from KernelGenerate.tiling import MatrixShape, TilePolicy, wave_efficiency
 
     assert MatrixShape(2048, 128, 256).classification == "tall"
     assert MatrixShape(128, 2048, 256).classification == "wide"
@@ -66,3 +66,10 @@ def test_matrix_shape_classification_and_aspect_ratio():
     assert MatrixShape(128, 128, 128).classification == "square"
     assert MatrixShape(256, 128, 64).aspect_ratio == 2
     assert TilePolicy.SHAPE_AWARE.value == "shape_aware"
+
+
+def test_wave_efficiency_reflects_tail_wave_utilization():
+    config = TileConfig(128, 128, 32, 8, 3)
+    assert wave_efficiency(128, 128, config, num_sms=1) == 1.0
+    assert wave_efficiency(129, 128, config, num_sms=80) < 0.1
+    assert wave_efficiency(1024, 1024, config, num_sms=8) == 1.0

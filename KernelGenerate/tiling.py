@@ -27,12 +27,12 @@ class MatrixShape:
 
     @property
     def classification(self) -> str:
+        if self.m <= 32 or self.n <= 32:
+            return "skinny"
         if self.m >= 4 * self.n:
             return "tall"
         if self.n >= 4 * self.m:
             return "wide"
-        if self.m <= 32 or self.n <= 32:
-            return "skinny"
         return "square"
 
 

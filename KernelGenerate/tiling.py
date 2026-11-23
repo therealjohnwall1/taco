@@ -72,6 +72,18 @@ def choose_tile_config(m: int, n: int, k: int) -> TileConfig:
     # conservative. Small K loops gain little from an extra stage.
     num_stages = 2 if k <= 128 else 3
 
+    # Keep the two pipelined operand tiles within a conservative shared-memory
+    # budget. This matters on consumer RTX cards even though the exact limit is
+    # architecture dependent.
+    shared_budget = 96 * 1024
+    while (block_m * block_k + block_k * block_n) * 4 * num_stages > shared_budget:
+        if block_k > 16:
+            block_k //= 2
+        elif num_stages > 1:
+            num_stages -= 1
+        else:
+            raise ValueError("tile configuration cannot fit shared-memory budget")
+
     return TileConfig(
         block_m=block_m,
         block_n=block_n,

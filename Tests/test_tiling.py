@@ -15,7 +15,7 @@ def test_large_square_shape_uses_larger_tiles():
     cfg = choose_tile_config(1024, 1024, 1024)
     assert cfg.block_m == 128
     assert cfg.block_n == 128
-    assert cfg.block_k == 64
+    assert cfg.block_k == 32
     assert cfg.num_warps == 8
     assert cfg.num_stages == 3
 
@@ -26,9 +26,12 @@ def test_skinny_output_keeps_narrow_tile():
     assert cfg.block_n == 16
 
 
-def test_deep_reduction_uses_wider_k_block():
+def test_deep_reduction_uses_wider_k_block_within_shared_memory():
     assert choose_tile_config(64, 64, 512).block_k == 64
     assert choose_tile_config(64, 64, 128).block_k == 32
+    large = choose_tile_config(1024, 1024, 1024)
+    used = (large.block_m * large.block_k + large.block_k * large.block_n) * 4 * large.num_stages
+    assert used <= 96 * 1024
 
 
 def test_fixed_config_is_valid_baseline():

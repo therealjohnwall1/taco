@@ -49,3 +49,9 @@ def test_rejects_invalid_dimensions():
         choose_tile_config(0, 16, 16)
     with pytest.raises(ValueError):
         TileConfig(17, 16, 16, 4, 2).validate()
+
+
+def test_tile_config_reports_shared_memory_and_grid():
+    config = TileConfig(128, 128, 32, 8, 3).validate()
+    assert config.shared_memory_bytes == 96 * 1024
+    assert config.grid_size(129, 257) == (2, 3)

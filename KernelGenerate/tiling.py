@@ -26,6 +26,17 @@ class TileConfig:
             raise ValueError(f"num_stages must be in [1, 5], got {self.num_stages}.")
         return self
 
+    @property
+    def shared_memory_bytes(self) -> int:
+        """Pipelined FP32 A/B tile footprint used by the shared-memory heuristic."""
+        return (self.block_m * self.block_k + self.block_k * self.block_n) * 4 * self.num_stages
+
+    def grid_size(self, m: int, n: int) -> tuple[int, int]:
+        """Return the 2D launch grid needed to cover an M-by-N output."""
+        if m <= 0 or n <= 0:
+            raise ValueError("grid dimensions must be positive")
+        return ((m + self.block_m - 1) // self.block_m, (n + self.block_n - 1) // self.block_n)
+
 
 def _output_block(dim: int) -> int:
     if dim <= 16:

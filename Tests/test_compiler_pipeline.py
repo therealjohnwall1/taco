@@ -85,3 +85,17 @@ def test_compile_artifact_exports_structured_diagnostics():
     assert exported["tile_config"]["block_m"] > 0
     assert "fusion_match" in exported["stage_times_ms"]
     assert "tl.dot" in exported["triton_source"]
+
+
+def test_compile_demo_script_executes_on_cpu():
+    import subprocess
+    import sys
+
+    completed = subprocess.run(
+        [sys.executable, "examples/compile_demo.py", "--device", "cpu"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "backend=reference-cpu" in completed.stdout
+    assert "output_shape=(8, 4)" in completed.stdout

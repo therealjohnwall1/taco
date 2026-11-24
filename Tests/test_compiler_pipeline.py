@@ -59,3 +59,11 @@ def test_strict_cuda_device_raises_when_cuda_unavailable(monkeypatch):
     monkeypatch.setattr("compiler._cuda_ready", lambda: False)
     with pytest.raises(RuntimeError, match="CUDA execution requested"):
         compile_and_run(make_graph(), make_inputs(), device="cuda", optimize_graph=False)
+
+
+def test_compile_module_records_pipeline_stage_times():
+    artifact = compile_module(make_graph(), optimize_graph=True)
+    assert artifact.trace is not None
+    assert "optimize" in artifact.trace.stage_times_ms
+    assert "fusion_match" in artifact.trace.stage_times_ms
+    assert "tile_select_and_codegen" in artifact.trace.stage_times_ms

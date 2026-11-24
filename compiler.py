@@ -119,6 +119,7 @@ def compile_and_run(
     optimize_graph: bool = True,
     fuse: bool = True,
     tile_config: TileConfig | None = None,
+    verbose: bool = False,
 ) -> ExecutionResult:
     """Compile and execute a graph, using CUDA only when it is really available.
 
@@ -138,7 +139,15 @@ def compile_and_run(
     use_cuda = artifact.backend == "triton" and device in {"auto", "cuda"} and _cuda_ready()
     if use_cuda:
         kernel = FusedGemmKernel(graph, artifact.tile_config)
-        return ExecutionResult(kernel.run_numpy(inputs), "triton-cuda", artifact)
-    if device == "cuda":
+        result = ExecutionResult(kernel.run_numpy(inputs), "triton-cuda", artifact)
+    elif device == "cuda":
         raise RuntimeError("CUDA execution requested, but torch/CUDA or a supported fused graph is unavailable")
-    return ExecutionResult(execute(graph, inputs), "reference-cpu", artifact)
+    else:
+        result = ExecutionResult(execute(graph, inputs), "reference-cpu", artifact)
+    if verbose:
+        print(f"compile: {artifact.summary()}")
+        print(f"execute: backend={result.backend}")
+        if artifact.trace:
+            stages = ", ".join(f"{name}={ms:.3f}ms" for name, ms in artifact.trace.stage_times_ms.items())
+            print(f"trace: {stages}")
+    return result

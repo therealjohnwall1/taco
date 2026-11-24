@@ -67,3 +67,12 @@ def test_compile_module_records_pipeline_stage_times():
     assert "optimize" in artifact.trace.stage_times_ms
     assert "fusion_match" in artifact.trace.stage_times_ms
     assert "tile_select_and_codegen" in artifact.trace.stage_times_ms
+
+
+def test_verbose_compile_and_run_logs_pipeline(capsys):
+    result = compile_and_run(make_graph(), make_inputs(), device="cpu", optimize_graph=False, verbose=True)
+    assert result.backend == "reference-cpu"
+    output = capsys.readouterr().out
+    assert "compile: backend=triton" in output
+    assert "execute: backend=reference-cpu" in output
+    assert "trace:" in output

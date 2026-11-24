@@ -7,7 +7,8 @@ then execution on CUDA when available or through the NumPy reference backend.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import time
 from typing import Any
 
 import numpy as np
@@ -22,6 +23,16 @@ from reference.executor import execute
 
 
 @dataclass(frozen=True)
+class PipelineTrace:
+    """Wall-time breakdown for compiler pipeline stages."""
+
+    stage_times_ms: dict[str, float] = field(default_factory=dict)
+
+    def record(self, stage: str, started: float) -> None:
+        self.stage_times_ms[stage] = (time.perf_counter() - started) * 1e3
+
+
+@dataclass(frozen=True)
 class CompileArtifact:
     """Artifacts and diagnostics produced by compiling one graph."""
 
@@ -31,6 +42,7 @@ class CompileArtifact:
     tile_config: TileConfig | None
     triton_source: str | None
     fusion_error: str | None = None
+    trace: PipelineTrace | None = None
 
     def summary(self) -> str:
         """Return a compact human-readable compilation summary."""
@@ -67,17 +79,25 @@ def compile_module(
     still compile as reference-executor artifacts instead of silently producing
     incorrect Triton code.
     """
+    trace = PipelineTrace()
     if optimize_graph:
+        started = time.perf_counter()
         optimize(graph)
+        trace.record("optimize", started)
     if not fuse:
-        return CompileArtifact(graph, "reference", None, None, None)
+        return CompileArtifact(graph, "reference", None, None, None, trace=trace)
+    started = time.perf_counter()
     try:
         plan = match_gemm_epilogue(graph)
     except UnsupportedFusionError as exc:
-        return CompileArtifact(graph, "reference", None, None, None, str(exc))
+        trace.record("fusion_match", started)
+        return CompileArtifact(graph, "reference", None, None, None, str(exc), trace)
+    trace.record("fusion_match", started)
+    started = time.perf_counter()
     config = (tile_config or choose_tile_config(*plan.shape)).validate()
     source = generate_tiled_kernel_source(plan, config)
-    return CompileArtifact(graph, "triton", plan, config, source)
+    trace.record("tile_select_and_codegen", started)
+    return CompileArtifact(graph, "triton", plan, config, source, trace=trace)
 
 
 def _cuda_ready() -> bool:

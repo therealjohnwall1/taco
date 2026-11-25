@@ -76,3 +76,12 @@ def test_verbose_compile_and_run_logs_pipeline(capsys):
     assert "compile: backend=triton" in output
     assert "execute: backend=reference-cpu" in output
     assert "trace:" in output
+
+
+def test_compile_artifact_exports_structured_diagnostics():
+    artifact = compile_module(make_graph(), optimize_graph=False)
+    exported = artifact.to_dict(include_source=True)
+    assert exported["backend"] == "triton"
+    assert exported["tile_config"]["block_m"] > 0
+    assert "fusion_match" in exported["stage_times_ms"]
+    assert "tl.dot" in exported["triton_source"]

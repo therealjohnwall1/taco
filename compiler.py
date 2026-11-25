@@ -44,6 +44,25 @@ class CompileArtifact:
     fusion_error: str | None = None
     trace: PipelineTrace | None = None
 
+
+    def to_dict(self, include_source: bool = False) -> dict[str, Any]:
+        """Export compile diagnostics in a JSON-serializable structure."""
+        data: dict[str, Any] = {
+            "backend": self.backend,
+            "fusion_error": self.fusion_error,
+            "tile_config": None if self.tile_config is None else {
+                "block_m": self.tile_config.block_m,
+                "block_n": self.tile_config.block_n,
+                "block_k": self.tile_config.block_k,
+                "num_warps": self.tile_config.num_warps,
+                "num_stages": self.tile_config.num_stages,
+            },
+            "stage_times_ms": {} if self.trace is None else dict(self.trace.stage_times_ms),
+        }
+        if include_source:
+            data["triton_source"] = self.triton_source
+        return data
+
     def summary(self) -> str:
         """Return a compact human-readable compilation summary."""
         parts = [f"backend={self.backend}"]

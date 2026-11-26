@@ -1,6 +1,6 @@
 import numpy as np
 
-from DSL import Tensor, linear
+from DSL import Tensor, OpType as DslOpType, linear
 from IR_generator.lower import lower_to_ir
 from IR_Definition.ir import OpType
 
@@ -17,3 +17,19 @@ def test_linear_builds_matmul_add_chain():
         OpType.MATMUL,
         OpType.BIAS_ADD,
     ]
+
+
+def test_sequential_composes_two_linear_layers():
+    from DSL import Sequential, gelu
+
+    w1 = tensor((3, 4))
+    b1 = tensor((4,))
+    w2 = tensor((4, 2))
+    b2 = tensor((2,))
+    model = Sequential(
+        lambda x: gelu(linear(x, w1, b1)),
+        lambda x: linear(x, w2, b2),
+    )
+    y = model(tensor((8, 3)))
+    assert y.shape == (8, 2)
+    assert y.op.value == "add"

@@ -88,6 +88,20 @@ def _unary(x, op):
 def relu(x): return _unary(x, OpType.RELU)
 def gelu(x): return _unary(x, OpType.GELU)
 
+
+class Sequential:
+    """Minimal sequential container for composing Tensor graph layers."""
+
+    def __init__(self, *layers):
+        if not layers:
+            raise ValueError("Sequential requires at least one layer")
+        self.layers = tuple(layers)
+
+    def __call__(self, x):
+        for layer in self.layers:
+            x = layer(x)
+        return x
+
 def linear(x, weight, bias):
     """Convenience helper for a dense layer: x @ weight + bias."""
     if not isinstance(bias, Tensor):

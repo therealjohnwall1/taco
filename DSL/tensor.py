@@ -107,3 +107,7 @@ def linear(x, weight, bias):
     if not isinstance(bias, Tensor):
         raise TypeError(f"linear bias must be Tensor, got {type(bias).__name__}")
     return x @ weight + bias
+
+def ffn_block(x, weight1, bias1, weight2, bias2, activation=gelu):
+    """Dropout-free feed-forward block: Linear -> activation -> Linear."""
+    return linear(activation(linear(x, weight1, bias1)), weight2, bias2)

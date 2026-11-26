@@ -33,3 +33,14 @@ def test_sequential_composes_two_linear_layers():
     y = model(tensor((8, 3)))
     assert y.shape == (8, 2)
     assert y.op.value == "add"
+
+
+def test_ffn_block_shapes_and_lowering():
+    from DSL import ffn_block
+
+    y = ffn_block(tensor((4, 3)), tensor((3, 8)), tensor((8,)), tensor((8, 2)), tensor((2,)))
+    assert y.shape == (4, 2)
+    graph = lower_to_ir(y)
+    op_names = [node.op_type.value for node in graph.nodes]
+    assert op_names.count("matmul") == 2
+    assert op_names.count("gelu") == 1

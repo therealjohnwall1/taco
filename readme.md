@@ -52,3 +52,11 @@ This writes a Markdown summary table and a LaTeX-ready `benchmark_table.tex` and
 The fused backend currently supports one matrix multiplication followed by a linear chain of bias addition, elementwise addition/multiplication with graph inputs, ReLU, and GELU. Constants, reshapes, multi-output graphs, and chained GEMMs are outside the current fused-kernel scope and should run through the reference executor or future unfused backend.
 
 The public end-to-end API is `compile_and_run(graph, inputs)` in `compiler.py`. It applies the default optimizer, attempts scoped GEMM-epilogue fusion, runs on CUDA when available in `device="auto"` mode, and otherwise falls back to the NumPy reference executor. `compile_module(graph)` exposes the generated Triton source, selected tile configuration, and fusion diagnostics without requiring a GPU.
+
+## Triton/CUDA troubleshooting
+
+- Verify `nvidia-smi` works inside WSL before installing Python dependencies.
+- Use Python 3.11 or 3.12 in a virtual environment; MSYS2 and native Windows Python are not supported by this Triton workflow.
+- If torch installs without CUDA, reinstall the CUDA-enabled PyTorch wheel appropriate for the driver rather than using the CPU wheel.
+- `ModuleNotFoundError: triton` usually means the virtual environment was not activated or `requirements-gpu.txt` was not installed.
+- Correctness failures for large K reductions should be compared with normalized L2 error, not exact bitwise equality, because GPU reduction order differs from CPU/PyTorch order.

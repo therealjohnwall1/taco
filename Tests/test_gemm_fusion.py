@@ -117,3 +117,20 @@ def test_fusion_pattern_enum_reflects_epilogue_chain():
     bias = g.input("bias", (3,))
     g.set_outputs([g.gelu(g.bias_add(g.matmul(a, b), bias))])
     assert match_gemm_epilogue(g).pattern == FusionPattern.MATMUL_BIAS_GELU
+
+
+def test_residual_branch_is_rejected_for_scoped_fusion():
+    g = Graph()
+    x = g.input("x", (4, 8))
+    w1 = g.input("w1", (8, 8))
+    w2 = g.input("w2", (8, 4))
+    hidden = g.relu(g.matmul(x, w1))
+    projected = g.matmul(hidden, w2)
+    residual = g.add(projected, x if projected.shape == x.shape else g.matmul(x, w2))
+    g.set_outputs([residual])
+    try:
+        match_gemm_epilogue(g)
+    except UnsupportedFusionError:
+        pass
+    else:
+        raise AssertionError("residual branch should not fuse")

@@ -87,3 +87,9 @@ def _unary(x, op):
 
 def relu(x): return _unary(x, OpType.RELU)
 def gelu(x): return _unary(x, OpType.GELU)
+
+def linear(x, weight, bias):
+    """Convenience helper for a dense layer: x @ weight + bias."""
+    if not isinstance(bias, Tensor):
+        raise TypeError(f"linear bias must be Tensor, got {type(bias).__name__}")
+    return x @ weight + bias

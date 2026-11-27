@@ -123,6 +123,23 @@ def plot(rows: list[dict[str, str]], output_dir: str | Path) -> list[Path]:
         fig.savefig(path, dpi=160)
         plt.close(fig)
         written.append(path)
+
+    launch_rows = [row for row in rows if _float(row, "kernel_launches") is not None]
+    if launch_rows:
+        variants = sorted({row["variant"] for row in launch_rows})
+        means = []
+        for variant in variants:
+            values = [_float(row, "kernel_launches") or 0.0 for row in launch_rows if row["variant"] == variant]
+            means.append(sum(values) / len(values))
+        fig, ax = plt.subplots(figsize=(8, 4.2))
+        ax.bar(variants, means)
+        ax.set_ylabel("mean CUDA kernel launches")
+        ax.tick_params(axis="x", rotation=25)
+        fig.tight_layout()
+        path = output / "kernel_launch_count.png"
+        fig.savefig(path, dpi=160)
+        plt.close(fig)
+        written.append(path)
     return written
 
 

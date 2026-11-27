@@ -86,3 +86,27 @@ def test_compile_records_latency(monkeypatch):
 
 def test_runtime_launch_counter_starts_at_zero():
     assert FusedGemmKernel(bias_relu_graph()).launch_count == 0
+
+
+def test_kernel_cache_separates_distinct_epilogue_variants(monkeypatch):
+    import sys
+    import types
+    from KernelGenerate import runtime
+
+    torch = types.ModuleType("torch")
+    torch.cuda = types.SimpleNamespace(is_available=lambda: True)
+    triton = types.ModuleType("triton")
+    triton.jit = lambda fn: fn
+    language = types.ModuleType("triton.language")
+    triton.language = language
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "triton", triton)
+    monkeypatch.setitem(sys.modules, "triton.language", language)
+    runtime.clear_kernel_cache()
+    relu_kernel = FusedGemmKernel(bias_relu_graph()).compile()
+    gelu_graph = bias_relu_graph()
+    out = gelu_graph.outputs[0]
+    gelu_graph.nodes[-1].op_type = gelu_graph.nodes[-1].op_type.GELU
+    gelu_kernel = FusedGemmKernel(gelu_graph).compile()
+    assert len(runtime._KERNEL_CACHE) == 2
+    assert relu_kernel._kernel is not gelu_kernel._kernel

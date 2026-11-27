@@ -67,6 +67,7 @@ class FusedGemmKernel:
         self._torch = None
         self.compile_time_ms: float | None = None
         self._output_buffer = None
+        self.launch_count = 0
 
     def compile(self) -> "FusedGemmKernel":
         if self._kernel is not None:
@@ -140,6 +141,7 @@ class FusedGemmKernel:
             triton.cdiv(m, self.config.block_m),
             triton.cdiv(n, self.config.block_n),
         )
+        self.launch_count += 1
         self._kernel[grid](
             a,
             b,

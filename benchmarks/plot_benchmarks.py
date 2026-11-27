@@ -47,6 +47,31 @@ def write_summary(rows: list[dict[str, str]], output_dir: str | Path) -> Path:
     return output
 
 
+def write_latex_table(rows: list[dict[str, str]], output_dir: str | Path) -> Path:
+    """Export a compact LaTeX-ready benchmark table."""
+    output = Path(output_dir) / "benchmark_table.tex"
+    lines = [
+        "\\begin{tabular}{lllrrr}",
+        "\\hline",
+        "Workload & Shape & Variant & Time (ms) & Speedup & TFLOP/s \\\\",
+        "\\hline",
+    ]
+    for row in rows:
+        time_ms = _float(row, "time_ms")
+        speedup = _float(row, "speedup_vs_unfused")
+        tflops = _float(row, "tflops")
+        if time_ms is None or speedup is None or tflops is None:
+            continue
+        workload = row["workload"].replace("_", "\\_")
+        shape = row["shape_name"].replace("_", "\\_")
+        variant = row["variant"].replace("_", "\\_")
+        lines.append(
+            f"{workload} & {shape} & {variant} & {time_ms:.3f} & {speedup:.2f} & {tflops:.2f} \\\\"
+        )
+    lines.extend(["\\hline", "\\end{tabular}", ""])
+    output.write_text("\n".join(lines))
+    return output
+
 def plot(rows: list[dict[str, str]], output_dir: str | Path) -> list[Path]:
     import matplotlib.pyplot as plt
 
@@ -108,11 +133,13 @@ def main() -> None:
     args = parser.parse_args()
     rows = load_rows(args.input)
     summary = write_summary(rows, args.output_dir)
+    latex = write_latex_table(rows, args.output_dir)
     try:
         figures = plot(rows, args.output_dir)
     except ImportError:
         figures = []
     print(f"wrote {summary}")
+    print(f"wrote {latex}")
     for figure in figures:
         print(f"wrote {figure}")
 

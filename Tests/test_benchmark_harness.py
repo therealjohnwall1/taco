@@ -55,3 +55,9 @@ def test_dry_run_results_include_schema_and_tile_configs():
     assert shape_row["block_m"] > 0
     fixed_row = next(row for row in rows if row["variant"] == "fused_fixed_tile")
     assert fixed_row["block_m"] == 128
+
+
+def test_dry_run_schema_includes_iqr_latency_field():
+    row = dry_run_results(quick=True, shape_filter="square_small")[0]
+    assert "iqr_ms" in row
+    assert "l2_rel_error" in row

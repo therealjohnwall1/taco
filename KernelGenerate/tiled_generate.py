@@ -89,6 +89,14 @@ def generate_tiled_kernel_source(
         "    offs_m = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)",
         "    offs_n = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)",
         "    offs_k0 = tl.arange(0, BLOCK_K)",
+    ]
+    if m % config.block_m == 0:
+        body.append("    offs_m = tl.max_contiguous(tl.multiple_of(offs_m, BLOCK_M), BLOCK_M)")
+    if n % config.block_n == 0:
+        body.append("    offs_n = tl.max_contiguous(tl.multiple_of(offs_n, BLOCK_N), BLOCK_N)")
+    if k % config.block_k == 0:
+        body.append("    offs_k0 = tl.max_contiguous(tl.multiple_of(offs_k0, BLOCK_K), BLOCK_K)")
+    body += [
         "    acc = tl.zeros((BLOCK_M, BLOCK_N), dtype=tl.float32)",
         f"    for k0 in range(0, {k}, BLOCK_K):",
         "        offs_k = k0 + offs_k0",
@@ -97,7 +105,6 @@ def generate_tiled_kernel_source(
         f"        a = tl.load(a_ptr + offs_m[:, None] * {k} + offs_k[None, :], mask=a_mask, other=0.0)",
         f"        b = tl.load(b_ptr + offs_k[:, None] * {n} + offs_n[None, :], mask=b_mask, other=0.0)",
         '        acc += tl.dot(a, b, input_precision="ieee")',
-        "",
         f"    out_mask = (offs_m[:, None] < {m}) & (offs_n[None, :] < {n})",
         *epilogue_lines,
         f"    tl.store(out_ptr + offs_m[:, None] * {n} + offs_n[None, :], acc, mask=out_mask)",

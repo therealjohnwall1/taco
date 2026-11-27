@@ -113,12 +113,16 @@ def _percentile(values: list[float], percentile: float) -> float:
     return ordered[index]
 
 
-def _time_cuda_samples(fn: Callable[[], object], torch, warmup: int, repeats: int) -> list[float]:
+def _time_cuda_samples(fn: Callable[[], object], torch, warmup: int, repeats: int, flush_cache: bool = False) -> list[float]:
+    flush_buffer = torch.empty(8 * 1024 * 1024, device="cuda", dtype=torch.float32) if flush_cache else None
     for _ in range(warmup):
         fn()
     torch.cuda.synchronize()
     samples: list[float] = []
     for _ in range(repeats):
+        if flush_buffer is not None:
+            flush_buffer.zero_()
+            torch.cuda.synchronize()
         start = torch.cuda.Event(enable_timing=True)
         end = torch.cuda.Event(enable_timing=True)
         start.record()
@@ -130,7 +134,7 @@ def _time_cuda_samples(fn: Callable[[], object], torch, warmup: int, repeats: in
 
 
 def _time_cuda(fn: Callable[[], object], torch, warmup: int, repeats: int) -> float:
-    samples = _time_cuda_samples(fn, torch, warmup, repeats)
+    samples = _time_cuda_samples(fn, torch, warmup, repeats, flush_cache)
     return sum(samples) / len(samples)
 
 
@@ -201,6 +205,7 @@ def benchmark_one(
     repeats: int,
     include_torch_compile: bool = False,
     exclude_variants: tuple[str, ...] = (),
+    flush_cache: bool = False,
 ) -> list[dict[str, object]]:
     torch, _triton = _import_gpu_runtime()
     m, n, k = shape
@@ -270,7 +275,7 @@ def benchmark_one(
             row["max_rel_error"] = max_rel_error
             row["l2_rel_error"] = l2_rel_error
             row["correctness_passed"] = passed
-            samples = _time_cuda_samples(fn, torch, warmup, repeats)
+            samples = _time_cuda_samples(fn, torch, warmup, repeats, flush_cache)
             elapsed = sum(samples) / len(samples)
             row["time_ms"] = elapsed
             row["median_ms"] = _percentile(samples, 50)
@@ -386,6 +391,7 @@ def run_benchmarks(
     dry_run: bool = False,
     exclude_variants: tuple[str, ...] = (),
     suite: str = "default",
+    flush_cache: bool = False,
 ) -> list[dict[str, object]]:
     if dry_run:
         rows = dry_run_results(quick, shape_filter, exclude_variants, suite)
@@ -396,7 +402,7 @@ def run_benchmarks(
     for workload in WORKLOADS:
         for shape_name, shape in _selected_shapes(quick, shape_filter, suite):
             rows.extend(
-                benchmark_one(workload, shape_name, shape, warmup, repeats, include_torch_compile, exclude_variants)
+                benchmark_one(workload, shape_name, shape, warmup, repeats, include_torch_compile, exclude_variants, flush_cache)
             )
     write_results(rows, output_dir)
     return rows

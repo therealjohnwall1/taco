@@ -98,3 +98,11 @@ def test_transformer_suite_includes_ffn_presets_in_dry_run():
     assert "bert_base_ffn_expand" in shapes
     assert "bert_base_ffn_project" in shapes
     assert all(row["shape_name"].startswith("bert_base") for row in rows)
+
+
+def test_cache_flush_parameter_is_threaded_through_benchmark_api():
+    import inspect
+    from benchmarks.benchmark import benchmark_one, run_benchmarks
+
+    assert "flush_cache" in inspect.signature(benchmark_one).parameters
+    assert "flush_cache" in inspect.signature(run_benchmarks).parameters

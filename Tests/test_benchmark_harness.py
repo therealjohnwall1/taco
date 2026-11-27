@@ -61,3 +61,25 @@ def test_dry_run_schema_includes_iqr_latency_field():
     row = dry_run_results(quick=True, shape_filter="square_small")[0]
     assert "iqr_ms" in row
     assert "l2_rel_error" in row
+
+
+def test_latex_export_escapes_underscores(tmp_path):
+    from benchmarks.plot_benchmarks import write_latex_table
+
+    path = write_latex_table(
+        [
+            {
+                "workload": "matmul_bias",
+                "shape_name": "square_small",
+                "variant": "fused_shape_aware",
+                "time_ms": "1.25",
+                "speedup_vs_unfused": "2.0",
+                "tflops": "3.5",
+            }
+        ],
+        tmp_path,
+    )
+    text = path.read_text()
+    assert "matmul\\_bias" in text
+    assert "fused\\_shape\\_aware" in text
+    assert "\\begin{tabular}" in text

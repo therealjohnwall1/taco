@@ -79,6 +79,23 @@ def _output_block(dim: int) -> int:
     return 128
 
 
+# Common transformer FFN proportions: expansion is (batch, 4H, H), projection
+# is (batch, H, 4H). The table intentionally stays conservative for FP32.
+_TRANSFORMER_FFN_TILES = {
+    (512, 3072, 768): TileConfig(128, 128, 32, 8, 3),
+    (512, 768, 3072): TileConfig(128, 64, 32, 4, 3),
+    (512, 4096, 1024): TileConfig(128, 128, 32, 8, 3),
+    (512, 1024, 4096): TileConfig(128, 64, 32, 4, 3),
+    (1024, 4096, 1024): TileConfig(128, 128, 32, 8, 3),
+    (1024, 1024, 4096): TileConfig(128, 64, 32, 4, 3),
+}
+
+
+def transformer_ffn_tile(m: int, n: int, k: int) -> TileConfig | None:
+    """Return a measured-style tile lookup for standard transformer FFN shapes."""
+    return _TRANSFORMER_FFN_TILES.get((m, n, k))
+
+
 def choose_tile_config(m: int, n: int, k: int) -> TileConfig:
     """Choose a deterministic tile shape from matrix dimensions.
 
@@ -89,6 +106,10 @@ def choose_tile_config(m: int, n: int, k: int) -> TileConfig:
     for name, dim in (("M", m), ("N", n), ("K", k)):
         if not isinstance(dim, int) or dim <= 0:
             raise ValueError(f"{name} must be a positive integer, got {dim!r}.")
+
+    lookup = transformer_ffn_tile(m, n, k)
+    if lookup is not None:
+        return lookup
 
     block_m = _output_block(m)
     block_n = _output_block(n)

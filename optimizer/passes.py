@@ -125,6 +125,50 @@ def _cse_key(node, inputs: list[TensorValue]):
     return (node.op_type, in_key, attrs_key, tuple(out.shape), out.dtype)
 
 
+class AlgebraicSimplification(Pass):
+    """Remove simple algebraic identities such as x + 0 and x * 1."""
+
+    name = "algebraic-simplify"
+
+    def run(self, graph: Graph) -> bool:
+        replacements: dict[int, TensorValue] = {}
+        new_nodes = []
+        changed = False
+        for node in graph.nodes:
+            if len(node.inputs) != 2 or len(node.outputs) != 1:
+                new_nodes.append(node)
+                continue
+            inputs = [replacements.get(id(t), t) for t in node.inputs]
+            if any(new is not old for new, old in zip(inputs, node.inputs)):
+                node.inputs = inputs
+                changed = True
+            left, right = inputs
+            left_const = _const_value(left)
+            right_const = _const_value(right)
+            replacement = None
+            if node.op_type in (OpType.ADD, OpType.BIAS_ADD):
+                if left_const is not None and not np.any(left_const):
+                    replacement = right
+                elif right_const is not None and not np.any(right_const):
+                    replacement = left
+            elif node.op_type == OpType.MULTIPLY:
+                if left_const is not None and np.all(left_const == np.float32(1.0)):
+                    replacement = right
+                elif right_const is not None and np.all(right_const == np.float32(1.0)):
+                    replacement = left
+            if replacement is None:
+                new_nodes.append(node)
+            else:
+                replacements[id(node.outputs[0])] = replacement
+                changed = True
+        new_outputs = [replacements.get(id(t), t) for t in graph.outputs]
+        if any(new is not old for new, old in zip(new_outputs, graph.outputs)):
+            graph.outputs = new_outputs
+            changed = True
+        graph.nodes = new_nodes
+        return changed
+
+
 class CommonSubexpressionElimination(Pass):
     """Reuse the first computation when an identical op reappears."""
 

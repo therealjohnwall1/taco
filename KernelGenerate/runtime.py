@@ -66,6 +66,7 @@ class FusedGemmKernel:
         self._triton = None
         self._torch = None
         self.compile_time_ms: float | None = None
+        self._output_buffer = None
 
     def compile(self) -> "FusedGemmKernel":
         if self._kernel is not None:
@@ -128,7 +129,13 @@ class FusedGemmKernel:
         a = prepared[self.plan.lhs.name]
         b = prepared[self.plan.rhs.name]
         epilogues = [prepared[t.name] for t in self.plan.epilogue_inputs]
-        out = torch.empty((m, n), device=a.device, dtype=torch.float32)
+        if (
+            self._output_buffer is None
+            or tuple(self._output_buffer.shape) != (m, n)
+            or self._output_buffer.device != a.device
+        ):
+            self._output_buffer = torch.empty((m, n), device=a.device, dtype=torch.float32)
+        out = self._output_buffer
         grid = (
             triton.cdiv(m, self.config.block_m),
             triton.cdiv(n, self.config.block_n),

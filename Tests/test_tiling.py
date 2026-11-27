@@ -26,6 +26,12 @@ def test_skinny_output_keeps_narrow_tile():
     assert cfg.block_n == 16
 
 
+def test_medium_dimensions_use_matching_tile_sizes():
+    cfg = choose_tile_config(64, 64, 64)
+    assert cfg.block_m == 32
+    assert cfg.block_n == 32
+
+
 def test_deep_reduction_uses_wider_k_block_within_shared_memory():
     assert choose_tile_config(64, 64, 512).block_k == 64
     assert choose_tile_config(64, 64, 128).block_k == 32

@@ -28,7 +28,7 @@ class TileConfig:
 
 
 def _output_block(dim: int) -> int:
-    if dim <= 32:
+    if dim <= 16:
         return 16
     if dim <= 64:
         return 32

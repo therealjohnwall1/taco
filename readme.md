@@ -1,8 +1,32 @@
 # Info
+
 CS152 Final project
 
+**Title**: Optimizing Matrix Computations Through GPU Kernel Fusion
 
+## Current pipeline
 
+The repository contains a restricted Python DSL for dense FP32 tensors, a Graph IR with static shape validation, DSL-to-IR lowering, a NumPy reference executor, compiler optimization passes, and a scoped Triton backend for one GEMM followed by a supported elementwise epilogue.
 
+## CPU tests
 
-**Title**:Optimizing Matrix Computations Through GPU Kernel Fusion
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -q
+```
+
+The main test suite does not require a GPU.
+
+## GPU execution and benchmarks
+
+Install the optional CUDA dependencies on a machine with an NVIDIA GPU:
+
+```bash
+python -m pip install -r requirements.txt -r requirements-gpu.txt
+python -m pytest -q
+python -m benchmarks.run_benchmarks --quick --output-dir results
+```
+
+Use `--repeats` and `--warmup` to control measurement length. The benchmark writes `benchmark_results.csv`, `benchmark_results.json`, and `run_metadata.json` under the output directory.
+
+The fused backend currently supports one matrix multiplication followed by a linear chain of bias addition, elementwise addition/multiplication with graph inputs, ReLU, and GELU. Constants, reshapes, multi-output graphs, and chained GEMMs are outside the current fused-kernel scope and should run through the reference executor or future unfused backend.

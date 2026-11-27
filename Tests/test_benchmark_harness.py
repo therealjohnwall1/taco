@@ -1,3 +1,4 @@
+import pytest
 import csv
 import json
 
@@ -112,3 +113,15 @@ def test_dry_run_schema_includes_wall_and_kernel_time():
     row = dry_run_results(quick=True, shape_filter="square_small")[0]
     assert "time_ms" in row
     assert "wall_time_ms" in row
+
+
+def test_launch_count_chart_is_generated_when_matplotlib_available(tmp_path):
+    pytest.importorskip("matplotlib")
+    from benchmarks.plot_benchmarks import plot
+
+    rows = [
+        {"workload": "matmul", "shape_name": "s", "variant": "torch_unfused", "time_ms": "1", "kernel_launches": "3", "tflops": "1"},
+        {"workload": "matmul", "shape_name": "s", "variant": "fused_shape_aware", "time_ms": "1", "kernel_launches": "1", "tflops": "1"},
+    ]
+    written = plot(rows, tmp_path)
+    assert any(path.name == "kernel_launch_count.png" for path in written)

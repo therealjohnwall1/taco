@@ -60,3 +60,14 @@ The public end-to-end API is `compile_and_run(graph, inputs)` in `compiler.py`. 
 - If torch installs without CUDA, reinstall the CUDA-enabled PyTorch wheel appropriate for the driver rather than using the CPU wheel.
 - `ModuleNotFoundError: triton` usually means the virtual environment was not activated or `requirements-gpu.txt` was not installed.
 - Correctness failures for large K reductions should be compared with normalized L2 error, not exact bitwise equality, because GPU reduction order differs from CPU/PyTorch order.
+
+## Presentation demo walkthrough
+
+```bash
+python -m pytest -q
+python examples/compile_demo.py --device cpu
+python -m benchmarks.run_benchmarks --quick --output-dir demo_results
+python -m benchmarks.plot_benchmarks --input demo_results/benchmark_results.csv --output-dir demo_results
+```
+
+Useful talking points are the compile trace/tile choice printed by the demo, `demo_results/benchmark_summary.md`, `kernel_launch_count.png`, and `fixed_vs_shape_aware_tflops.png`.

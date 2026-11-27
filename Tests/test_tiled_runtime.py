@@ -32,3 +32,10 @@ def test_fused_kernel_matches_reference_on_gpu():
     expected = execute(graph, {"A": a, "B": b, "bias": bias})[0]
     got = FusedGemmKernel(graph).run_numpy({"A": a, "B": b, "bias": bias})
     np.testing.assert_allclose(got, expected, rtol=1e-5, atol=1e-5)
+
+
+def test_runtime_can_dump_generated_source_without_gpu(tmp_path):
+    kernel = FusedGemmKernel(bias_relu_graph(), debug_dump_dir=tmp_path)
+    dumps = list(tmp_path.glob("fused_gemm_*.py"))
+    assert len(dumps) == 1
+    assert dumps[0].read_text() == kernel.source

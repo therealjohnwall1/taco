@@ -83,3 +83,10 @@ def test_latex_export_escapes_underscores(tmp_path):
     assert "matmul\\_bias" in text
     assert "fused\\_shape\\_aware" in text
     assert "\\begin{tabular}" in text
+
+
+def test_variant_exclusion_removes_rows_in_dry_run():
+    rows = dry_run_results(quick=True, shape_filter="square_small", exclude_variants=("fused_fixed_tile",))
+    variants = {row["variant"] for row in rows}
+    assert "fused_fixed_tile" not in variants
+    assert "fused_shape_aware" in variants

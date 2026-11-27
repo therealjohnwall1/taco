@@ -99,3 +99,17 @@ def test_compile_demo_script_executes_on_cpu():
     )
     assert "backend=reference-cpu" in completed.stdout
     assert "output_shape=(8, 4)" in completed.stdout
+
+
+def test_compile_module_handles_varying_batch_sizes():
+    from compiler import compile_module
+
+    artifacts = []
+    for batch in (8, 32, 128):
+        g = Graph()
+        a = g.input("A", (batch, 16))
+        b = g.input("B", (16, 4))
+        g.set_outputs([g.matmul(a, b)])
+        artifacts.append(compile_module(g, optimize_graph=False))
+    assert [artifact.fusion_plan.shape[0] for artifact in artifacts] == [8, 32, 128]
+    assert len({artifact.tile_config.block_m for artifact in artifacts}) >= 1

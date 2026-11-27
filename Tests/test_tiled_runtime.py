@@ -39,3 +39,26 @@ def test_runtime_can_dump_generated_source_without_gpu(tmp_path):
     dumps = list(tmp_path.glob("fused_gemm_*.py"))
     assert len(dumps) == 1
     assert dumps[0].read_text() == kernel.source
+
+
+def test_compile_cache_reuses_generated_source(monkeypatch):
+    import sys
+    import types
+    from KernelGenerate import runtime
+
+    torch = types.ModuleType("torch")
+    torch.cuda = types.SimpleNamespace(is_available=lambda: True)
+    triton = types.ModuleType("triton")
+    triton.jit = lambda fn: fn
+    language = types.ModuleType("triton.language")
+    triton.language = language
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "triton", triton)
+    monkeypatch.setitem(sys.modules, "triton.language", language)
+
+    runtime.clear_kernel_cache()
+    graph = bias_relu_graph()
+    first = FusedGemmKernel(graph).compile()
+    second = FusedGemmKernel(graph).compile()
+    assert len(runtime._KERNEL_CACHE) == 1
+    assert first._kernel is second._kernel

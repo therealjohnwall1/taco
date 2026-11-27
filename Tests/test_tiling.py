@@ -73,3 +73,10 @@ def test_wave_efficiency_reflects_tail_wave_utilization():
     assert wave_efficiency(128, 128, config, num_sms=1) == 1.0
     assert wave_efficiency(129, 128, config, num_sms=80) < 0.1
     assert wave_efficiency(1024, 1024, config, num_sms=8) == 1.0
+
+
+def test_transformer_ffn_lookup_and_generic_fallback():
+    cfg = choose_tile_config(512, 3072, 768)
+    assert (cfg.block_m, cfg.block_n, cfg.block_k) == (128, 128, 32)
+    fallback = choose_tile_config(511, 3072, 768)
+    assert fallback is not cfg

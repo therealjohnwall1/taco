@@ -230,6 +230,7 @@ def benchmark_one(
             "time_ms": None,
             "median_ms": None,
             "p95_ms": None,
+            "iqr_ms": None,
             "tflops": None,
             "memory_gb_s": None,
             "speedup_vs_unfused": None,
@@ -257,6 +258,7 @@ def benchmark_one(
             row["time_ms"] = elapsed
             row["median_ms"] = _percentile(samples, 50)
             row["p95_ms"] = _percentile(samples, 95)
+            row["iqr_ms"] = _percentile(samples, 75) - _percentile(samples, 25)
             row.update(_performance_metrics(m, n, k, elapsed))
             row["kernel_launches"] = _count_kernel_launches(fn, torch)
             if variant_name == "torch_unfused":

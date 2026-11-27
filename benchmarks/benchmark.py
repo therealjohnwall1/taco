@@ -133,6 +133,16 @@ def _time_cuda_samples(fn: Callable[[], object], torch, warmup: int, repeats: in
     return samples
 
 
+def _time_wall_samples(fn: Callable[[], object], torch, repeats: int) -> list[float]:
+    samples: list[float] = []
+    for _ in range(repeats):
+        started = time.perf_counter()
+        fn()
+        torch.cuda.synchronize()
+        samples.append((time.perf_counter() - started) * 1e3)
+    return samples
+
+
 def _time_cuda(fn: Callable[[], object], torch, warmup: int, repeats: int) -> float:
     samples = _time_cuda_samples(fn, torch, warmup, repeats, flush_cache)
     return sum(samples) / len(samples)
@@ -250,6 +260,7 @@ def benchmark_one(
             "k": k,
             "variant": variant_name,
             "time_ms": None,
+            "wall_time_ms": None,
             "median_ms": None,
             "p95_ms": None,
             "iqr_ms": None,
@@ -278,6 +289,8 @@ def benchmark_one(
             samples = _time_cuda_samples(fn, torch, warmup, repeats, flush_cache)
             elapsed = sum(samples) / len(samples)
             row["time_ms"] = elapsed
+            wall_samples = _time_wall_samples(fn, torch, repeats)
+            row["wall_time_ms"] = sum(wall_samples) / len(wall_samples)
             row["median_ms"] = _percentile(samples, 50)
             row["p95_ms"] = _percentile(samples, 95)
             row["iqr_ms"] = _percentile(samples, 75) - _percentile(samples, 25)
@@ -359,6 +372,7 @@ def dry_run_results(quick: bool = False, shape_filter: str | None = None, exclud
                     "k": k,
                     "variant": variant,
                     "time_ms": None,
+                    "wall_time_ms": None,
                     "median_ms": None,
                     "p95_ms": None,
                     "iqr_ms": None,

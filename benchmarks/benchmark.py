@@ -328,9 +328,10 @@ def write_results(rows: Iterable[dict[str, object]], output_dir: str | Path) -> 
 
     torch_meta: dict[str, object] = {}
     try:
-        torch, _triton = _import_gpu_runtime()
+        torch, triton = _import_gpu_runtime()
         torch_meta = {
             "torch_version": torch.__version__,
+            "triton_version": triton.__version__,
             "cuda_version": torch.version.cuda,
             "gpu_name": torch.cuda.get_device_name(0),
         }

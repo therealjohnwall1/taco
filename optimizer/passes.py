@@ -135,13 +135,13 @@ class AlgebraicSimplification(Pass):
         new_nodes = []
         changed = False
         for node in graph.nodes:
-            if len(node.inputs) != 2 or len(node.outputs) != 1:
-                new_nodes.append(node)
-                continue
             inputs = [replacements.get(id(t), t) for t in node.inputs]
             if any(new is not old for new, old in zip(inputs, node.inputs)):
                 node.inputs = inputs
                 changed = True
+            if len(inputs) != 2 or len(node.outputs) != 1:
+                new_nodes.append(node)
+                continue
             left, right = inputs
             left_const = _const_value(left)
             right_const = _const_value(right)

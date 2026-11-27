@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import linecache
+from pathlib import Path
 from typing import Mapping
 
 import numpy as np
@@ -40,10 +41,15 @@ def gpu_runtime_available() -> bool:
 class FusedGemmKernel:
     """Compiled executor for one statically shaped GEMM epilogue graph."""
 
-    def __init__(self, graph, config: TileConfig | None = None):
+    def __init__(self, graph, config: TileConfig | None = None, debug_dump_dir: str | Path | None = None):
         self.plan: GemmEpiloguePlan = match_gemm_epilogue(graph)
         self.config = (config or choose_tile_config(*self.plan.shape)).validate()
         self.source = generate_tiled_kernel_source(self.plan, self.config)
+        if debug_dump_dir is not None:
+            dump_dir = Path(debug_dump_dir)
+            dump_dir.mkdir(parents=True, exist_ok=True)
+            shape = "x".join(str(dim) for dim in self.plan.shape)
+            (dump_dir / f"fused_gemm_{shape}.py").write_text(self.source)
         self._kernel = None
         self._triton = None
         self._torch = None

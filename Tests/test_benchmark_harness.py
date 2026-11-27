@@ -90,3 +90,11 @@ def test_variant_exclusion_removes_rows_in_dry_run():
     variants = {row["variant"] for row in rows}
     assert "fused_fixed_tile" not in variants
     assert "fused_shape_aware" in variants
+
+
+def test_transformer_suite_includes_ffn_presets_in_dry_run():
+    rows = dry_run_results(shape_filter="bert_base", suite="transformer")
+    shapes = {row["shape_name"] for row in rows}
+    assert "bert_base_ffn_expand" in shapes
+    assert "bert_base_ffn_project" in shapes
+    assert all(row["shape_name"].startswith("bert_base") for row in rows)

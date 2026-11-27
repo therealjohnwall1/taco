@@ -82,3 +82,7 @@ def test_compile_records_latency(monkeypatch):
     kernel = FusedGemmKernel(bias_relu_graph()).compile()
     assert kernel.compile_time_ms is not None
     assert kernel.compile_time_ms >= 0
+
+
+def test_runtime_launch_counter_starts_at_zero():
+    assert FusedGemmKernel(bias_relu_graph()).launch_count == 0

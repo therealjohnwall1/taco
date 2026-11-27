@@ -6,6 +6,7 @@ from IR_Definition.ir import Graph, OpType
 from optimizer import optimize
 from optimizer.manager import PassManager
 from optimizer.passes import (
+    AlgebraicSimplification,
     CommonSubexpressionElimination,
     ConstantFolding,
     DeadCodeElimination,
@@ -198,3 +199,35 @@ def test_reshape_constant_folds():
     np.testing.assert_array_equal(
         out, np.arange(6, dtype=np.float32).reshape(3, 2)
     )
+
+
+def test_algebraic_simplification_removes_zero_add():
+    g = Graph()
+    x = g.input("X", (2, 2))
+    zero = g.constant(np.zeros((2, 2), np.float32))
+    g.set_outputs([g.add(x, zero)])
+    assert AlgebraicSimplification().run(g)
+    assert len(g.nodes) == 1
+    assert g.outputs[0] is x
+
+
+def test_algebraic_simplification_removes_multiply_by_one():
+    g = Graph()
+    x = g.input("X", (2, 2))
+    one = g.constant(np.ones((2, 2), np.float32))
+    y = g.multiply(x, one)
+    out = g.relu(y)
+    g.set_outputs([out])
+    assert AlgebraicSimplification().run(g)
+    assert len(g.nodes) == 2
+    assert g.nodes[-1].inputs[0] is x
+
+
+def test_default_optimizer_simplifies_and_preserves_result():
+    g = Graph()
+    x = g.input("X", (2, 2))
+    zero = g.constant(np.zeros((2, 2), np.float32))
+    g.set_outputs([g.add(x, zero)])
+    optimize(g)
+    (out,) = execute(g, {"X": np.ones((2, 2), np.float32)})
+    np.testing.assert_allclose(out, np.ones((2, 2), np.float32))

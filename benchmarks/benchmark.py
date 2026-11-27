@@ -176,13 +176,6 @@ def benchmark_one(
     unfused_ms: float | None = None
 
     for variant_name, fn, config in variants:
-        got = fn()
-        torch.cuda.synchronize()
-        error = _max_abs_error(got, expected, torch)
-        elapsed = _time_cuda(fn, torch, warmup, repeats)
-        launches = _count_kernel_launches(fn, torch)
-        if variant_name == "torch_unfused":
-            unfused_ms = elapsed
         row = {
             "workload": workload.name,
             "shape_name": shape_name,
@@ -190,13 +183,25 @@ def benchmark_one(
             "n": n,
             "k": k,
             "variant": variant_name,
-            "time_ms": elapsed,
+            "time_ms": None,
             "speedup_vs_unfused": None,
-            "kernel_launches": launches,
-            "max_abs_error": error,
+            "kernel_launches": None,
+            "max_abs_error": None,
+            "error_message": None,
         }
         if config is not None:
             row.update(asdict(config))
+        try:
+            got = fn()
+            torch.cuda.synchronize()
+            row["max_abs_error"] = _max_abs_error(got, expected, torch)
+            elapsed = _time_cuda(fn, torch, warmup, repeats)
+            row["time_ms"] = elapsed
+            row["kernel_launches"] = _count_kernel_launches(fn, torch)
+            if variant_name == "torch_unfused":
+                unfused_ms = elapsed
+        except Exception as exc:
+            row["error_message"] = f"{type(exc).__name__}: {exc}"[:500]
         rows.append(row)
 
     for row in rows:

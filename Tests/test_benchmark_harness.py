@@ -106,3 +106,9 @@ def test_cache_flush_parameter_is_threaded_through_benchmark_api():
 
     assert "flush_cache" in inspect.signature(benchmark_one).parameters
     assert "flush_cache" in inspect.signature(run_benchmarks).parameters
+
+
+def test_dry_run_schema_includes_wall_and_kernel_time():
+    row = dry_run_results(quick=True, shape_filter="square_small")[0]
+    assert "time_ms" in row
+    assert "wall_time_ms" in row

@@ -46,6 +46,21 @@ DEFAULT_SHAPES = (
 
 QUICK_SHAPES = DEFAULT_SHAPES[:3]
 
+TRANSFORMER_SHAPES = (
+    ("bert_base_ffn_expand", (512, 3072, 768)),
+    ("bert_base_ffn_project", (512, 768, 3072)),
+    ("llama_like_ffn_expand", (512, 4096, 1024)),
+    ("llama_like_ffn_project", (512, 1024, 4096)),
+    ("skinny_decode", (16, 4096, 1024)),
+)
+
+SUITES = {
+    "default": DEFAULT_SHAPES,
+    "quick": QUICK_SHAPES,
+    "transformer": TRANSFORMER_SHAPES,
+    "all": DEFAULT_SHAPES + TRANSFORMER_SHAPES,
+}
+
 
 def build_workload_graph(workload: Workload, m: int, n: int, k: int) -> Graph:
     graph = Graph()
@@ -312,21 +327,23 @@ def write_results(rows: Iterable[dict[str, object]], output_dir: str | Path) -> 
     return csv_path, json_path
 
 
-def _selected_shapes(quick: bool, shape_filter: str | None = None):
-    shapes = QUICK_SHAPES if quick else DEFAULT_SHAPES
+def _selected_shapes(quick: bool, shape_filter: str | None = None, suite: str = "default"):
+    if suite not in SUITES:
+        raise ValueError(f"Unknown benchmark suite {suite!r}; expected one of {sorted(SUITES)}.")
+    shapes = SUITES["quick" if quick else suite]
     if shape_filter:
         shapes = tuple((name, shape) for name, shape in shapes if shape_filter in name)
     return shapes
 
 
-def dry_run_results(quick: bool = False, shape_filter: str | None = None, exclude_variants: tuple[str, ...] = ()) -> list[dict[str, object]]:
+def dry_run_results(quick: bool = False, shape_filter: str | None = None, exclude_variants: tuple[str, ...] = (), suite: str = "default") -> list[dict[str, object]]:
     """Build the complete benchmark result schema without importing CUDA libraries."""
     rows: list[dict[str, object]] = []
     variants = tuple(
         v for v in ("torch_unfused", "torch_compile_unfused", "fused_shape_aware", "fused_fixed_tile") if v not in exclude_variants
     )
     for workload in WORKLOADS:
-        for shape_name, shape in _selected_shapes(quick, shape_filter):
+        for shape_name, shape in _selected_shapes(quick, shape_filter, suite):
             m, n, k = shape
             for variant in variants:
                 row: dict[str, object] = {
@@ -368,15 +385,16 @@ def run_benchmarks(
     shape_filter: str | None = None,
     dry_run: bool = False,
     exclude_variants: tuple[str, ...] = (),
+    suite: str = "default",
 ) -> list[dict[str, object]]:
     if dry_run:
-        rows = dry_run_results(quick, shape_filter, exclude_variants)
+        rows = dry_run_results(quick, shape_filter, exclude_variants, suite)
         write_results(rows, output_dir)
         return rows
 
     rows: list[dict[str, object]] = []
     for workload in WORKLOADS:
-        for shape_name, shape in _selected_shapes(quick, shape_filter):
+        for shape_name, shape in _selected_shapes(quick, shape_filter, suite):
             rows.extend(
                 benchmark_one(workload, shape_name, shape, warmup, repeats, include_torch_compile, exclude_variants)
             )

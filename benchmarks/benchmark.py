@@ -185,6 +185,7 @@ def benchmark_one(
     warmup: int,
     repeats: int,
     include_torch_compile: bool = False,
+    exclude_variants: tuple[str, ...] = (),
 ) -> list[dict[str, object]]:
     torch, _triton = _import_gpu_runtime()
     m, n, k = shape
@@ -213,6 +214,7 @@ def benchmark_one(
             ("fused_fixed_tile", lambda: fixed_kernel.run_torch(inputs), fixed_config),
         ]
     )
+    variants = [item for item in variants if item[0] not in exclude_variants]
 
     expected = unfused()
     torch.cuda.synchronize()
@@ -230,6 +232,7 @@ def benchmark_one(
             "time_ms": None,
             "median_ms": None,
             "p95_ms": None,
+            "iqr_ms": None,
             "tflops": None,
             "memory_gb_s": None,
             "speedup_vs_unfused": None,
@@ -257,6 +260,7 @@ def benchmark_one(
             row["time_ms"] = elapsed
             row["median_ms"] = _percentile(samples, 50)
             row["p95_ms"] = _percentile(samples, 95)
+            row["iqr_ms"] = _percentile(samples, 75) - _percentile(samples, 25)
             row.update(_performance_metrics(m, n, k, elapsed))
             row["kernel_launches"] = _count_kernel_launches(fn, torch)
             if variant_name == "torch_unfused":
@@ -315,10 +319,12 @@ def _selected_shapes(quick: bool, shape_filter: str | None = None):
     return shapes
 
 
-def dry_run_results(quick: bool = False, shape_filter: str | None = None) -> list[dict[str, object]]:
+def dry_run_results(quick: bool = False, shape_filter: str | None = None, exclude_variants: tuple[str, ...] = ()) -> list[dict[str, object]]:
     """Build the complete benchmark result schema without importing CUDA libraries."""
     rows: list[dict[str, object]] = []
-    variants = ("torch_unfused", "torch_compile_unfused", "fused_shape_aware", "fused_fixed_tile")
+    variants = tuple(
+        v for v in ("torch_unfused", "torch_compile_unfused", "fused_shape_aware", "fused_fixed_tile") if v not in exclude_variants
+    )
     for workload in WORKLOADS:
         for shape_name, shape in _selected_shapes(quick, shape_filter):
             m, n, k = shape
@@ -333,12 +339,15 @@ def dry_run_results(quick: bool = False, shape_filter: str | None = None) -> lis
                     "time_ms": None,
                     "median_ms": None,
                     "p95_ms": None,
+                    "iqr_ms": None,
                     "tflops": None,
                     "memory_gb_s": None,
                     "speedup_vs_unfused": None,
                     "kernel_launches": None,
                     "max_abs_error": None,
                     "mean_abs_error": None,
+                    "max_rel_error": None,
+                    "l2_rel_error": None,
                     "correctness_passed": None,
                     "error_message": "dry-run: CUDA execution not performed",
                 }
@@ -358,9 +367,10 @@ def run_benchmarks(
     include_torch_compile: bool = False,
     shape_filter: str | None = None,
     dry_run: bool = False,
+    exclude_variants: tuple[str, ...] = (),
 ) -> list[dict[str, object]]:
     if dry_run:
-        rows = dry_run_results(quick, shape_filter)
+        rows = dry_run_results(quick, shape_filter, exclude_variants)
         write_results(rows, output_dir)
         return rows
 
@@ -368,7 +378,7 @@ def run_benchmarks(
     for workload in WORKLOADS:
         for shape_name, shape in _selected_shapes(quick, shape_filter):
             rows.extend(
-                benchmark_one(workload, shape_name, shape, warmup, repeats, include_torch_compile)
+                benchmark_one(workload, shape_name, shape, warmup, repeats, include_torch_compile, exclude_variants)
             )
     write_results(rows, output_dir)
     return rows

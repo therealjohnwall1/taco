@@ -50,6 +50,23 @@ class GemmEpiloguePlan:
         return tuple(ordered)
 
 
+@dataclass(frozen=True)
+class FusionAnalysis:
+    """Structured fusion legality result for diagnostics and compile reports."""
+
+    matched: bool
+    reason: str | None
+    plan: GemmEpiloguePlan | None
+
+
+def analyze_fusion(graph: Graph) -> FusionAnalysis:
+    """Return fusion legality without requiring callers to catch exceptions."""
+    try:
+        return FusionAnalysis(True, None, match_gemm_epilogue(graph))
+    except UnsupportedFusionError as exc:
+        return FusionAnalysis(False, str(exc), None)
+
+
 def _is_graph_input(graph: Graph, value: TensorValue) -> bool:
     return value.producer is None and any(t is value for t in graph.inputs)
 

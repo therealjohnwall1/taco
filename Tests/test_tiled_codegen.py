@@ -1,6 +1,6 @@
 from IR_Definition.ir import Graph
 from KernelGenerate.fusion import match_gemm_epilogue
-from KernelGenerate.tiled_generate import generate_tiled_kernel
+from KernelGenerate.tiled_generate import generate_tiled_kernel, generate_tiled_kernel_source
 from KernelGenerate.tiling import TileConfig
 
 
@@ -47,3 +47,11 @@ def test_matrix_epilogue_input_uses_output_tile_indexing():
 def test_plan_shape_is_forwarded_to_source():
     plan = match_gemm_epilogue(bias_gelu_graph())
     assert plan.shape == (17, 23, 31)
+
+
+def test_generated_kernel_header_matches_selected_tile_config():
+    plan = match_gemm_epilogue(bias_gelu_graph())
+    config = TileConfig(32, 64, 16, 4, 2)
+    src = generate_tiled_kernel_source(plan, config)
+    assert "# shape: M=17, N=23, K=31" in src
+    assert "# tile: BLOCK_M=32, BLOCK_N=64, BLOCK_K=16, num_warps=4, num_stages=2" in src

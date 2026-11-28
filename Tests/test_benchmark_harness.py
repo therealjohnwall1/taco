@@ -55,3 +55,38 @@ def test_dry_run_results_include_schema_and_tile_configs():
     assert shape_row["block_m"] > 0
     fixed_row = next(row for row in rows if row["variant"] == "fused_fixed_tile")
     assert fixed_row["block_m"] == 128
+
+
+def test_dry_run_schema_includes_iqr_latency_field():
+    row = dry_run_results(quick=True, shape_filter="square_small")[0]
+    assert "iqr_ms" in row
+    assert "l2_rel_error" in row
+
+
+def test_latex_export_escapes_underscores(tmp_path):
+    from benchmarks.plot_benchmarks import write_latex_table
+
+    path = write_latex_table(
+        [
+            {
+                "workload": "matmul_bias",
+                "shape_name": "square_small",
+                "variant": "fused_shape_aware",
+                "time_ms": "1.25",
+                "speedup_vs_unfused": "2.0",
+                "tflops": "3.5",
+            }
+        ],
+        tmp_path,
+    )
+    text = path.read_text()
+    assert "matmul\\_bias" in text
+    assert "fused\\_shape\\_aware" in text
+    assert "\\begin{tabular}" in text
+
+
+def test_variant_exclusion_removes_rows_in_dry_run():
+    rows = dry_run_results(quick=True, shape_filter="square_small", exclude_variants=("fused_fixed_tile",))
+    variants = {row["variant"] for row in rows}
+    assert "fused_fixed_tile" not in variants
+    assert "fused_shape_aware" in variants

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import linecache
+from collections import OrderedDict
+from pathlib import Path
 from typing import Mapping
 
 import numpy as np
@@ -10,6 +13,15 @@ import numpy as np
 from KernelGenerate.fusion import GemmEpiloguePlan, match_gemm_epilogue
 from KernelGenerate.tiled_generate import generate_tiled_kernel_source
 from KernelGenerate.tiling import TileConfig, choose_tile_config
+
+
+_KERNEL_CACHE: OrderedDict[str, tuple[object, object, object]] = OrderedDict()
+_KERNEL_CACHE_LIMIT = 32
+
+
+def clear_kernel_cache() -> None:
+    """Clear cached compiled kernels, primarily for tests and memory pressure."""
+    _KERNEL_CACHE.clear()
 
 
 class GpuDependencyError(RuntimeError):
@@ -40,10 +52,15 @@ def gpu_runtime_available() -> bool:
 class FusedGemmKernel:
     """Compiled executor for one statically shaped GEMM epilogue graph."""
 
-    def __init__(self, graph, config: TileConfig | None = None):
+    def __init__(self, graph, config: TileConfig | None = None, debug_dump_dir: str | Path | None = None):
         self.plan: GemmEpiloguePlan = match_gemm_epilogue(graph)
         self.config = (config or choose_tile_config(*self.plan.shape)).validate()
         self.source = generate_tiled_kernel_source(self.plan, self.config)
+        if debug_dump_dir is not None:
+            dump_dir = Path(debug_dump_dir)
+            dump_dir.mkdir(parents=True, exist_ok=True)
+            shape = "x".join(str(dim) for dim in self.plan.shape)
+            (dump_dir / f"fused_gemm_{shape}.py").write_text(self.source)
         self._kernel = None
         self._triton = None
         self._torch = None
@@ -51,6 +68,12 @@ class FusedGemmKernel:
     def compile(self) -> "FusedGemmKernel":
         if self._kernel is not None:
             return self
+        key = hashlib.sha256(self.source.encode()).hexdigest()
+        if key in _KERNEL_CACHE:
+            self._kernel, self._torch, self._triton = _KERNEL_CACHE[key]
+            _KERNEL_CACHE.move_to_end(key)
+            return self
+
         torch, triton = _import_gpu_runtime()
         namespace = {"__name__": "generated_fused_gemm"}
         filename = f"<generated_fused_gemm_{abs(hash(self.source))}>"
@@ -64,6 +87,9 @@ class FusedGemmKernel:
         self._kernel = namespace["fused_gemm_kernel"]
         self._torch = torch
         self._triton = triton
+        _KERNEL_CACHE[key] = (self._kernel, torch, triton)
+        if len(_KERNEL_CACHE) > _KERNEL_CACHE_LIMIT:
+            _KERNEL_CACHE.popitem(last=False)
         return self
 
     def _prepare_torch_inputs(self, inputs: Mapping[str, object]) -> dict[str, object]:

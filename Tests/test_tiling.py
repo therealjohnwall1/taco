@@ -49,3 +49,20 @@ def test_rejects_invalid_dimensions():
         choose_tile_config(0, 16, 16)
     with pytest.raises(ValueError):
         TileConfig(17, 16, 16, 4, 2).validate()
+
+
+def test_tile_config_reports_shared_memory_and_grid():
+    config = TileConfig(128, 128, 32, 8, 3).validate()
+    assert config.shared_memory_bytes == 96 * 1024
+    assert config.grid_size(129, 257) == (2, 3)
+
+
+def test_matrix_shape_classification_and_aspect_ratio():
+    from KernelGenerate.tiling import MatrixShape, TilePolicy
+
+    assert MatrixShape(2048, 128, 256).classification == "tall"
+    assert MatrixShape(128, 2048, 256).classification == "wide"
+    assert MatrixShape(16, 1024, 512).classification == "skinny"
+    assert MatrixShape(128, 128, 128).classification == "square"
+    assert MatrixShape(256, 128, 64).aspect_ratio == 2
+    assert TilePolicy.SHAPE_AWARE.value == "shape_aware"

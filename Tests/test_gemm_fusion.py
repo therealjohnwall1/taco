@@ -81,3 +81,27 @@ def test_rejects_reshape_chain():
     g.set_outputs([g.reshape(g.matmul(a, b), (4, 1))])
     with pytest.raises(UnsupportedFusionError, match="reshape|does not start"):
         match_gemm_epilogue(g)
+
+
+def test_fusion_analysis_reports_match_without_exception():
+    from KernelGenerate.fusion import analyze_fusion
+
+    analysis = analyze_fusion(bias_relu_graph())
+    assert analysis.matched
+    assert analysis.reason is None
+    assert analysis.plan is not None
+
+
+def test_fusion_analysis_reports_rejection_reason():
+    from KernelGenerate.fusion import analyze_fusion
+
+    g = Graph()
+    a = g.input("A", (4, 4))
+    b = g.input("B", (4, 4))
+    left = g.matmul(a, b)
+    right = g.matmul(b, a)
+    g.set_outputs([g.add(left, right)])
+    analysis = analyze_fusion(g)
+    assert not analysis.matched
+    assert analysis.plan is None
+    assert "not a supported fused GEMM" in analysis.reason

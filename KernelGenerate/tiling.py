@@ -3,6 +3,37 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
+
+
+class TilePolicy(Enum):
+    """Tile selection strategy used for fused GEMM compilation."""
+
+    FIXED = "fixed"
+    SHAPE_AWARE = "shape_aware"
+
+
+@dataclass(frozen=True)
+class MatrixShape:
+    """Matrix dimensions and simple aspect-ratio classification."""
+
+    m: int
+    n: int
+    k: int
+
+    @property
+    def aspect_ratio(self) -> float:
+        return self.m / self.n
+
+    @property
+    def classification(self) -> str:
+        if self.m <= 32 or self.n <= 32:
+            return "skinny"
+        if self.m >= 4 * self.n:
+            return "tall"
+        if self.n >= 4 * self.m:
+            return "wide"
+        return "square"
 
 
 @dataclass(frozen=True)
@@ -25,6 +56,17 @@ class TileConfig:
         if not 1 <= self.num_stages <= 5:
             raise ValueError(f"num_stages must be in [1, 5], got {self.num_stages}.")
         return self
+
+    @property
+    def shared_memory_bytes(self) -> int:
+        """Pipelined FP32 A/B tile footprint used by the shared-memory heuristic."""
+        return (self.block_m * self.block_k + self.block_k * self.block_n) * 4 * self.num_stages
+
+    def grid_size(self, m: int, n: int) -> tuple[int, int]:
+        """Return the 2D launch grid needed to cover an M-by-N output."""
+        if m <= 0 or n <= 0:
+            raise ValueError("grid dimensions must be positive")
+        return ((m + self.block_m - 1) // self.block_m, (n + self.block_n - 1) // self.block_n)
 
 
 def _output_block(dim: int) -> int:

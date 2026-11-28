@@ -105,6 +105,8 @@ def generate_tiled_kernel_source(
 
     lines = [
         '"""Generated tiled fused GEMM kernel. Do not edit."""',
+        f"# shape: M={m}, N={n}, K={k}",
+        f"# tile: BLOCK_M={config.block_m}, BLOCK_N={config.block_n}, BLOCK_K={config.block_k}, num_warps={config.num_warps}, num_stages={config.num_stages}",
         "",
         "import triton",
         "import triton.language as tl",

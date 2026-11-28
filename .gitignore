@@ -11,3 +11,11 @@ build/
 dist/
 .DS_Store
 generated/
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.nav
+*.snm
+*.toc

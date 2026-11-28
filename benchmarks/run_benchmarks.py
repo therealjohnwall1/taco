@@ -13,6 +13,9 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=10, help="warmup iterations per variant")
     parser.add_argument("--repeats", type=int, default=50, help="timed iterations per variant")
     parser.add_argument("--quick", action="store_true", help="run the smaller shape subset")
+    parser.add_argument("--filter-shape", help="run only shape names containing this substring")
+    parser.add_argument("--torch-compile", action="store_true", help="include a torch.compile baseline")
+    parser.add_argument("--dry-run", action="store_true", help="validate schema and artifact export without CUDA")
     args = parser.parse_args()
 
     rows = run_benchmarks(
@@ -20,6 +23,9 @@ def main() -> None:
         warmup=args.warmup,
         repeats=args.repeats,
         quick=args.quick,
+        include_torch_compile=args.torch_compile,
+        shape_filter=args.filter_shape,
+        dry_run=args.dry_run,
     )
     print(f"wrote {len(rows)} benchmark rows to {args.output_dir}")
 

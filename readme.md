@@ -19,13 +19,25 @@ The main test suite does not require a GPU.
 
 ## GPU execution and benchmarks
 
-Install the optional CUDA dependencies on a machine with an NVIDIA GPU:
+Triton requires a Linux environment. On a Windows RTX machine, run the benchmark inside WSL2 Ubuntu with the NVIDIA Windows driver installed; do not use MSYS2 Python or native Windows Python. Python 3.11 or 3.12 is recommended.
+
+Inside WSL2 Ubuntu:
 
 ```bash
+cd CS152FinalProject
+git fetch origin
+git checkout main
+git pull origin main
+python3 --version  # should be 3.11 or 3.12
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt -r requirements-gpu.txt
-python -m pytest -q
 python -m benchmarks.run_benchmarks --quick --output-dir results
+python -m benchmarks.run_benchmarks --output-dir results
 ```
+
+On Linux, use the same commands from the repository root. The first `pip install` can be large because PyTorch downloads CUDA libraries.
 
 Use `--repeats` and `--warmup` to control measurement length, `--filter-shape` to select a subset, and `--torch-compile` to include the optional `torch.compile` baseline. `--dry-run` validates the complete artifact schema on a CPU-only machine without running CUDA kernels.
 

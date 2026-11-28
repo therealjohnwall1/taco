@@ -1,23 +1,42 @@
 \documentclass[aspectratio=169,11pt]{beamer}
 
-\usetheme{metropolis}
+\usetheme{Madrid}
+\usecolortheme{beaver}
+\useinnertheme{rounded}
+\usefonttheme{professionalfonts}
 \usepackage{amsmath}
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{xcolor}
 
-\definecolor{FusionBlue}{HTML}{0072B2}
-\definecolor{FusionOrange}{HTML}{E69F00}
-\definecolor{FusionGreen}{HTML}{009E73}
-\setbeamercolor{progress bar}{fg=FusionBlue,bg=black!12}
-\setbeamercolor{frametitle}{bg=white,fg=black}
-\setbeamercolor{normal text}{fg=black!88,bg=white}
-\setbeamertemplate{frame numbering}[fraction]
+\definecolor{SJSURed}{HTML}{B2182B}
+\definecolor{SJSUDarkRed}{HTML}{6E0F1B}
+\definecolor{TextGray}{HTML}{333333}
 
-\title{Optimizing Matrix Computations Through GPU Kernel Fusion}
+\setbeamercolor{structure}{fg=SJSURed}
+\setbeamercolor{normal text}{fg=TextGray,bg=white}
+\setbeamercolor{frametitle}{bg=SJSUDarkRed,fg=white}
+\setbeamercolor{framesubtitle}{fg=white!85}
+\setbeamercolor{title}{fg=white,bg=SJSUDarkRed}
+\setbeamercolor{subtitle}{fg=white!92}
+\setbeamercolor{author}{fg=black!80}
+\setbeamercolor{institute}{fg=black!65}
+\setbeamercolor{date}{fg=black!60}
+\setbeamercolor{block title}{bg=SJSURed,fg=white}
+\setbeamercolor{block body}{bg=SJSURed!6,fg=black}
+\setbeamercolor{block title alerted}{bg=SJSUDarkRed,fg=white}
+\setbeamercolor{block body alerted}{bg=SJSUDarkRed!7,fg=black}
+\setbeamercolor{block title example}{bg=black!65,fg=white}
+\setbeamercolor{block body example}{bg=black!5,fg=black}
+\setbeamercolor{alerted text}{fg=SJSUDarkRed}
+\setbeamercolor{item projected}{bg=SJSURed,fg=white}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{caption}[numbered]
+
+\title[GPU Kernel Fusion]{Optimizing Matrix Computations Through GPU Kernel Fusion}
 \subtitle{Shape-aware Triton compilation for dense FP32 matrix workloads}
-\author{Sriram Loganathan \and Andy Van}
-\institute{CS 152 Final Project \\ San José State University}
+\author[S.~Loganathan \and A.~Van]{Sriram Loganathan \and Andy Van}
+\institute[SJSU CS 152]{CS 152 Final Project \\ San José State University}
 \date{Fall 2026}
 
 \begin{document}
@@ -61,10 +80,9 @@
       \item repeated launch overhead on small workloads.
     \end{itemize}
     \column{.40\textwidth}
-    \begin{beamercolorbox}[rounded=true,sep=8pt]{block title}
-      \textbf{Compiler opportunity}\par\vspace{4pt}
+    \begin{block}{Compiler opportunity}
       Keep the GEMM accumulator in registers, apply the epilogue there, and store the final output once.
-    \end{beamercolorbox}
+    \end{block}
   \end{columns}
 \end{frame}
 
@@ -93,8 +111,11 @@
 \end{frame}
 
 \begin{frame}{End-to-end compiler architecture}
-  \centering
-  \includegraphics[width=.96\textwidth]{figures/compiler_pipeline.png}
+  \begin{figure}
+    \centering
+    \includegraphics[width=.94\textwidth]{figures/compiler_pipeline.png}
+    \caption{Compiler pipeline from Python DSL through graph IR, fusion, tiling, Triton generation, and GPU execution.}
+  \end{figure}
 \end{frame}
 
 \begin{frame}{Correctness-first compiler pipeline}
@@ -193,34 +214,43 @@
 \end{frame}
 
 \begin{frame}{Correctness: every benchmark row passed}
-  \centering
-  \includegraphics[width=.86\textwidth]{figures/correctness_l2_error.png}
-  \vspace{2pt}
-  \small Worst normalized L2 error: $1.20\times10^{-6}$, versus a $10^{-4}$ threshold.
+  \begin{figure}
+    \centering
+    \includegraphics[width=.72\textwidth]{figures/correctness_l2_error.png}
+    \caption{Worst normalized L2 error: $1.20\times10^{-6}$, versus a $10^{-4}$ threshold.}
+  \end{figure}
 \end{frame}
 
 \begin{frame}{Fusion structurally reduces kernel launches}
-  \centering
-  \includegraphics[width=.78\textwidth]{figures/kernel_launch_comparison.png}
-  \vspace{2pt}
-  \small Fused variants launch exactly once; PyTorch unfused averages 2.58 launches.
+  \begin{figure}
+    \centering
+    \includegraphics[width=.66\textwidth]{figures/kernel_launch_comparison.png}
+    \caption{Fused variants launch exactly once; PyTorch unfused averages 2.58 launches.}
+  \end{figure}
 \end{frame}
 
 \begin{frame}{Speedup grows with epilogue work}
-  \centering
-  \includegraphics[width=.91\textwidth]{figures/speedup_geomean_by_workload.png}
+  \begin{figure}
+    \centering
+    \includegraphics[width=.75\textwidth]{figures/speedup_geomean_by_workload.png}
+    \caption{Geometric-mean speedup over PyTorch unfused execution by operator chain.}
+  \end{figure}
 \end{frame}
 
 \begin{frame}{Shape matters: speedup is workload- and shape-dependent}
-  \centering
-  \includegraphics[width=.94\textwidth]{figures/shape_aware_speedup_heatmap.png}
+  \begin{figure}
+    \centering
+    \includegraphics[width=.75\textwidth]{figures/shape_aware_speedup_heatmap.png}
+    \caption{Shape-aware fused speedup for every workload and matrix shape.}
+  \end{figure}
 \end{frame}
 
 \begin{frame}{Case study: wide MatMul+Bias+GELU}
-  \centering
-  \includegraphics[width=.78\textwidth]{figures/wide_gelu_case_study.png}
-  \vspace{2pt}
-  \small Shape-aware fused execution: \textbf{4.95$\times$ faster} than PyTorch unfused.
+  \begin{figure}
+    \centering
+    \includegraphics[width=.66\textwidth]{figures/wide_gelu_case_study.png}
+    \caption{Shape-aware fused execution is \textbf{4.95$\times$ faster} than PyTorch unfused execution.}
+  \end{figure}
 \end{frame}
 
 \section{Discussion}
@@ -234,9 +264,9 @@
     \item Sub-millisecond workloads are sensitive to launch and synchronization noise.
   \end{itemize}
   \vspace{8pt}
-  \begin{beamercolorbox}[rounded=true,sep=7pt]{block title}
-    \textbf{Interpretation:} fusion helps most when there is an epilogue whose memory traffic and launches can actually be eliminated.
-  \end{beamercolorbox}
+  \begin{block}{Interpretation}
+    Fusion helps most when there is an epilogue whose memory traffic and launches can actually be eliminated.
+  \end{block}
 \end{frame}
 
 \begin{frame}{Limitations and future work}

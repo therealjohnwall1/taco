@@ -1,0 +1,124 @@
+"""Public end-to-end compiler pipeline API.
+
+The pipeline is intentionally small and explicit: Graph IR in, optional default
+optimizer, scoped GEMM-epilogue fusion matching, tiled Triton source generation,
+then execution on CUDA when available or through the NumPy reference backend.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from IR_Definition.ir import Graph
+from KernelGenerate.fusion import GemmEpiloguePlan, UnsupportedFusionError, match_gemm_epilogue
+from KernelGenerate.runtime import FusedGemmKernel, gpu_runtime_available
+from KernelGenerate.tiled_generate import generate_tiled_kernel_source
+from KernelGenerate.tiling import TileConfig, choose_tile_config
+from optimizer import optimize
+from reference.executor import execute
+
+
+@dataclass(frozen=True)
+class CompileArtifact:
+    """Artifacts and diagnostics produced by compiling one graph."""
+
+    graph: Graph
+    backend: str
+    fusion_plan: GemmEpiloguePlan | None
+    tile_config: TileConfig | None
+    triton_source: str | None
+    fusion_error: str | None = None
+
+    def summary(self) -> str:
+        """Return a compact human-readable compilation summary."""
+        parts = [f"backend={self.backend}"]
+        if self.tile_config is not None:
+            tile = self.tile_config
+            parts.append(f"tile={tile.block_m}x{tile.block_n}x{tile.block_k}")
+        if self.fusion_plan is not None:
+            parts.append(f"epilogues={len(self.fusion_plan.epilogues)}")
+        if self.fusion_error:
+            parts.append(f"fusion_error={self.fusion_error}")
+        return ", ".join(parts)
+
+
+@dataclass(frozen=True)
+class ExecutionResult:
+    """Outputs plus the artifact that produced them."""
+
+    outputs: list[np.ndarray]
+    backend: str
+    artifact: CompileArtifact
+
+
+def compile_module(
+    graph: Graph,
+    *,
+    optimize_graph: bool = True,
+    fuse: bool = True,
+    tile_config: TileConfig | None = None,
+) -> CompileArtifact:
+    """Compile a graph into inspectable artifacts without requiring CUDA.
+
+    Fusion is scoped to the supported GEMM epilogue contract. Unsupported DAGs
+    still compile as reference-executor artifacts instead of silently producing
+    incorrect Triton code.
+    """
+    if optimize_graph:
+        optimize(graph)
+    if not fuse:
+        return CompileArtifact(graph, "reference", None, None, None)
+    try:
+        plan = match_gemm_epilogue(graph)
+    except UnsupportedFusionError as exc:
+        return CompileArtifact(graph, "reference", None, None, None, str(exc))
+    config = (tile_config or choose_tile_config(*plan.shape)).validate()
+    source = generate_tiled_kernel_source(plan, config)
+    return CompileArtifact(graph, "triton", plan, config, source)
+
+
+def _cuda_ready() -> bool:
+    if not gpu_runtime_available():
+        return False
+    try:
+        import torch
+
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
+def compile_and_run(
+    graph: Graph,
+    inputs: dict[str, np.ndarray],
+    *,
+    device: str = "auto",
+    optimize_graph: bool = True,
+    fuse: bool = True,
+    tile_config: TileConfig | None = None,
+) -> ExecutionResult:
+    """Compile and execute a graph, using CUDA only when it is really available.
+
+    ``device='auto'`` falls back to the reference executor on CPU-only machines.
+    ``device='cuda'`` is strict and raises when CUDA execution is unavailable.
+    ``device='cpu'`` always uses the NumPy reference backend.
+    """
+    if device not in {"auto", "cpu", "cuda"}:
+        raise ValueError("device must be 'auto', 'cpu', or 'cuda'")
+    artifact = compile_module(
+        graph,
+        optimize_graph=optimize_graph,
+        fuse=fuse,
+        tile_config=tile_config,
+    )
+
+    use_cuda = artifact.backend == "triton" and device in {"auto", "cuda"} and _cuda_ready()
+    if use_cuda:
+        kernel = FusedGemmKernel(graph, artifact.tile_config)
+        return ExecutionResult(kernel.run_numpy(inputs), "triton-cuda", artifact)
+    if device == "cuda":
+        raise RuntimeError("CUDA execution requested, but torch/CUDA or a supported fused graph is unavailable")
+    return ExecutionResult(execute(graph, inputs), "reference-cpu", artifact)

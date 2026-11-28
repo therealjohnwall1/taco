@@ -1,0 +1,7 @@
+{
+  "created_unix": 1795834180.9178493,
+  "git_commit": "f3ebcba",
+  "torch_version": "2.15.0+cu132",
+  "cuda_version": "13.2",
+  "gpu_name": "NVIDIA GeForce RTX 5060"
+}

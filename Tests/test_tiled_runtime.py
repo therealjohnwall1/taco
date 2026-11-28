@@ -62,3 +62,27 @@ def test_compile_cache_reuses_generated_source(monkeypatch):
     second = FusedGemmKernel(graph).compile()
     assert len(runtime._KERNEL_CACHE) == 1
     assert first._kernel is second._kernel
+
+
+def test_compile_records_latency(monkeypatch):
+    import sys
+    import types
+    from KernelGenerate import runtime
+
+    torch = types.ModuleType("torch")
+    torch.cuda = types.SimpleNamespace(is_available=lambda: True)
+    triton = types.ModuleType("triton")
+    triton.jit = lambda fn: fn
+    language = types.ModuleType("triton.language")
+    triton.language = language
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "triton", triton)
+    monkeypatch.setitem(sys.modules, "triton.language", language)
+    runtime.clear_kernel_cache()
+    kernel = FusedGemmKernel(bias_relu_graph()).compile()
+    assert kernel.compile_time_ms is not None
+    assert kernel.compile_time_ms >= 0
+
+
+def test_runtime_launch_counter_starts_at_zero():
+    assert FusedGemmKernel(bias_relu_graph()).launch_count == 0

@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 
 from IR_Definition.ir import Graph, OpNode, OpType, TensorValue
 
 
 class UnsupportedFusionError(ValueError):
     """Raised when a graph is outside the fused GEMM backend's scope."""
+
+
+class FusionPattern(Enum):
+    """High-level fused GEMM pattern represented by an epilogue plan."""
+
+    MATMUL = "matmul"
+    MATMUL_BIAS = "matmul_bias"
+    MATMUL_BIAS_RELU = "matmul_bias_relu"
+    MATMUL_BIAS_GELU = "matmul_bias_gelu"
+    MATMUL_EPILOGUE = "matmul_epilogue"
 
 
 @dataclass(frozen=True)
@@ -37,6 +48,20 @@ class GemmEpiloguePlan:
         m, k = self.lhs.shape
         n = self.rhs.shape[1]
         return m, n, k
+
+
+    @property
+    def pattern(self) -> FusionPattern:
+        kinds = [op.node.op_type for op in self.epilogues]
+        if not kinds:
+            return FusionPattern.MATMUL
+        if kinds == [OpType.BIAS_ADD]:
+            return FusionPattern.MATMUL_BIAS
+        if kinds == [OpType.BIAS_ADD, OpType.RELU]:
+            return FusionPattern.MATMUL_BIAS_RELU
+        if kinds == [OpType.BIAS_ADD, OpType.GELU]:
+            return FusionPattern.MATMUL_BIAS_GELU
+        return FusionPattern.MATMUL_EPILOGUE
 
     @property
     def epilogue_inputs(self) -> tuple[TensorValue, ...]:

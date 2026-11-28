@@ -27,6 +27,14 @@ python -m pytest -q
 python -m benchmarks.run_benchmarks --quick --output-dir results
 ```
 
-Use `--repeats` and `--warmup` to control measurement length. The benchmark writes `benchmark_results.csv`, `benchmark_results.json`, and `run_metadata.json` under the output directory.
+Use `--repeats` and `--warmup` to control measurement length, `--filter-shape` to select a subset, and `--torch-compile` to include the optional `torch.compile` baseline. `--dry-run` validates the complete artifact schema on a CPU-only machine without running CUDA kernels.
+
+The benchmark writes `benchmark_results.csv`, `benchmark_results.json`, and `run_metadata.json` under the output directory. After a GPU run, generate report artifacts with:
+
+```bash
+python -m benchmarks.plot_benchmarks --input results/benchmark_results.csv --output-dir results
+```
+
+This writes a Markdown summary table and, when matplotlib is installed, timing and fixed-vs-shape-aware TFLOP/s figures.
 
 The fused backend currently supports one matrix multiplication followed by a linear chain of bias addition, elementwise addition/multiplication with graph inputs, ReLU, and GELU. Constants, reshapes, multi-output graphs, and chained GEMMs are outside the current fused-kernel scope and should run through the reference executor or future unfused backend.

@@ -1,0 +1,297 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usetheme{metropolis}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+
+\definecolor{FusionBlue}{HTML}{0072B2}
+\definecolor{FusionOrange}{HTML}{E69F00}
+\definecolor{FusionGreen}{HTML}{009E73}
+\setbeamercolor{progress bar}{fg=FusionBlue,bg=black!12}
+\setbeamercolor{frametitle}{bg=white,fg=black}
+\setbeamercolor{normal text}{fg=black!88,bg=white}
+\setbeamertemplate{frame numbering}[fraction]
+
+\title{Optimizing Matrix Computations Through GPU Kernel Fusion}
+\subtitle{Shape-aware Triton compilation for dense FP32 matrix workloads}
+\author{Sriram Loganathan \and Andy Van}
+\institute{CS 152 Final Project \\ San José State University}
+\date{Fall 2026}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Roadmap}
+  \begin{columns}[T]
+    \column{.48\textwidth}
+    \textbf{Sriram}
+    \begin{enumerate}
+      \item Motivation and scope
+      \item Compiler architecture
+      \item Fusion and tiling implementation
+    \end{enumerate}
+    \column{.48\textwidth}
+    \textbf{Andy}
+    \begin{enumerate}
+      \item Evaluation methodology
+      \item Correctness and performance results
+      \item Limitations and conclusions
+    \end{enumerate}
+  \end{columns}
+\end{frame}
+
+\section{Motivation and design}
+
+\begin{frame}{The problem: eager execution fragments simple layers}
+  \begin{equation*}
+    Y=\operatorname{GELU}(AB+b)
+  \end{equation*}
+  \begin{columns}[T]
+    \column{.52\textwidth}
+    \textbf{Unfused execution can mean:}
+    \begin{itemize}
+      \item one GEMM kernel;
+      \item one or more bias/activation kernels;
+      \item intermediate writes and reads in global memory;
+      \item repeated launch overhead on small workloads.
+    \end{itemize}
+    \column{.40\textwidth}
+    \begin{beamercolorbox}[rounded=true,sep=8pt]{block title}
+      \textbf{Compiler opportunity}\par\vspace{4pt}
+      Keep the GEMM accumulator in registers, apply the epilogue there, and store the final output once.
+    \end{beamercolorbox}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Project scope}
+  \begin{columns}[T]
+    \column{.50\textwidth}
+    \textbf{Supported}
+    \begin{itemize}
+      \item dense rank-two FP32 matrices;
+      \item statically known shapes;
+      \item MatMul, BiasAdd, Add, Multiply, ReLU, GELU;
+      \item one GEMM plus a linear epilogue chain;
+      \item NVIDIA CUDA execution through Triton.
+    \end{itemize}
+    \column{.46\textwidth}
+    \textbf{Intentionally excluded}
+    \begin{itemize}
+      \item gradients/autodiff;
+      \item sparse or dynamic-shape tensors;
+      \item arbitrary multi-GEMM/residual graphs;
+      \item production-scale operator coverage.
+    \end{itemize}
+  \end{columns}
+  \vspace{8pt}
+  \centering\small The narrow scope makes the complete compiler pipeline understandable and testable.
+\end{frame}
+
+\begin{frame}{End-to-end compiler architecture}
+  \centering
+  \includegraphics[width=.96\textwidth]{figures/compiler_pipeline.png}
+\end{frame}
+
+\begin{frame}{Correctness-first compiler pipeline}
+  \begin{enumerate}
+    \item \textbf{Python DSL:} lazy tensor expressions and linear/FFN conveniences.
+    \item \textbf{Graph IR:} DAG nodes with static FP32 shape and device metadata.
+    \item \textbf{Validation:} rank, dtype, GEMM inner dimension, bias broadcast, acyclicity.
+    \item \textbf{Optimizer:} algebraic identities, CSE, constant folding, DCE.
+    \item \textbf{Reference executor:} NumPy semantics for CPU verification and fallback.
+  \end{enumerate}
+  \vspace{6pt}
+  \begin{alertblock}{Important design choice}
+    Unsupported graphs are rejected or executed through the reference path; the compiler does not silently emit unsafe Triton.
+  \end{alertblock}
+\end{frame}
+
+\begin{frame}{Fusion is a contract, not a guess}
+  \textbf{Accepted shape:}
+  \begin{equation*}
+    \operatorname{MatMul}(A,B)
+    \rightarrow \{\operatorname{BiasAdd},\operatorname{Add},\operatorname{Multiply}\}
+    \rightarrow \{\operatorname{ReLU},\operatorname{GELU}\}
+  \end{equation*}
+  \begin{columns}[T]
+    \column{.48\textwidth}
+    \textbf{Required}
+    \begin{itemize}
+      \item exactly one graph output;
+      \item MatMul operands are graph inputs;
+      \item epilogue remains a linear chain;
+      \item output shape stays $(M,N)$.
+    \end{itemize}
+    \column{.48\textwidth}
+    \textbf{Rejected}
+    \begin{itemize}
+      \item residual branches;
+      \item chained GEMMs;
+      \item extra independent nodes;
+      \item bad bias or elementwise shapes.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Shape-aware tiled Triton generation}
+  \begin{columns}[T]
+    \column{.54\textwidth}
+    \textbf{Tile selection uses:}
+    \begin{itemize}
+      \item $M,N,K$ dimensions;
+      \item power-of-two $B_M,B_N,B_K$ blocks;
+      \item warp/stage selection;
+      \item conservative shared-memory footprint;
+      \item transformer-FFN lookup table;
+      \item fixed $128\times128\times32$ ablation baseline.
+    \end{itemize}
+    \column{.42\textwidth}
+    \textbf{Generated kernel uses:}
+    \begin{itemize}
+      \item K-loop accumulation in registers;
+      \item masked boundary loads/stores;
+      \item IEEE FP32 \texttt{tl.dot};
+      \item fused epilogue before final store;
+      \item cached compiled kernels.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\section{Evaluation and results}
+
+\begin{frame}{Evaluation setup}
+  \begin{columns}[T]
+    \column{.50\textwidth}
+    \textbf{Workloads}
+    \begin{itemize}
+      \item MatMul
+      \item MatMul+Bias
+      \item MatMul+Bias+ReLU
+      \item MatMul+Bias+GELU
+    \end{itemize}
+    \textbf{Shapes}
+    \begin{itemize}
+      \item small/large square, tall, wide, skinny-M, deep-K
+    \end{itemize}
+    \column{.46\textwidth}
+    \textbf{Measurement}
+    \begin{itemize}
+      \item RTX 5060, CUDA 13.2;
+      \item PyTorch 2.15, Triton 3.9;
+      \item 50 CUDA-event repetitions;
+      \item wall time, median, p95, IQR;
+      \item launch count and normalized L2 correctness.
+    \end{itemize}
+  \end{columns}
+  \vspace{5pt}
+  \centering\small 4 workloads $\times$ 6 shapes $\times$ 3 variants = \textbf{72 verified rows}
+\end{frame}
+
+\begin{frame}{Correctness: every benchmark row passed}
+  \centering
+  \includegraphics[width=.86\textwidth]{figures/correctness_l2_error.png}
+  \vspace{2pt}
+  \small Worst normalized L2 error: $1.20\times10^{-6}$, versus a $10^{-4}$ threshold.
+\end{frame}
+
+\begin{frame}{Fusion structurally reduces kernel launches}
+  \centering
+  \includegraphics[width=.78\textwidth]{figures/kernel_launch_comparison.png}
+  \vspace{2pt}
+  \small Fused variants launch exactly once; PyTorch unfused averages 2.58 launches.
+\end{frame}
+
+\begin{frame}{Speedup grows with epilogue work}
+  \centering
+  \includegraphics[width=.91\textwidth]{figures/speedup_geomean_by_workload.png}
+\end{frame}
+
+\begin{frame}{Shape matters: speedup is workload- and shape-dependent}
+  \centering
+  \includegraphics[width=.94\textwidth]{figures/shape_aware_speedup_heatmap.png}
+\end{frame}
+
+\begin{frame}{Case study: wide MatMul+Bias+GELU}
+  \centering
+  \includegraphics[width=.78\textwidth]{figures/wide_gelu_case_study.png}
+  \vspace{2pt}
+  \small Shape-aware fused execution: \textbf{4.95$\times$ faster} than PyTorch unfused.
+\end{frame}
+
+\section{Discussion}
+
+\begin{frame}{The negative results matter too}
+  \begin{itemize}
+    \item Pure MatMul: shape-aware geometric mean is only $0.88\times$.
+    \item Large square GEMMs often favor PyTorch/vendor-tuned implementations.
+    \item Deep-K reduction workloads expose the lack of split-K and autotuning.
+    \item Fixed tiles sometimes beat shape-aware tiles; the heuristic is useful but incomplete.
+    \item Sub-millisecond workloads are sensitive to launch and synchronization noise.
+  \end{itemize}
+  \vspace{8pt}
+  \begin{beamercolorbox}[rounded=true,sep=7pt]{block title}
+    \textbf{Interpretation:} fusion helps most when there is an epilogue whose memory traffic and launches can actually be eliminated.
+  \end{beamercolorbox}
+\end{frame}
+
+\begin{frame}{Limitations and future work}
+  \begin{columns}[T]
+    \column{.48\textwidth}
+    \textbf{Current limitations}
+    \begin{itemize}
+      \item dense FP32 rank-two tensors only;
+      \item forward execution only;
+      \item one GEMM plus restricted epilogue;
+      \item no residual/multi-GEMM fusion;
+      \item deterministic heuristic tiling.
+    \end{itemize}
+    \column{.48\textwidth}
+    \textbf{Natural extensions}
+    \begin{itemize}
+      \item empirical autotuning;
+      \item split-K and cache-aware swizzling;
+      \item FP16/BF16 support;
+      \item broader elementwise DAG fusion;
+      \item comparison against production compiler baselines.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Conclusions}
+  \begin{enumerate}
+    \item We built a complete DSL $\rightarrow$ IR $\rightarrow$ optimizer $\rightarrow$ fusion/tiling $\rightarrow$ Triton pipeline.
+    \item All 72 verified GPU benchmark rows passed correctness; worst normalized L2 error was $1.20\times10^{-6}$.
+    \item Fusion reduced every supported workload to exactly one kernel launch.
+    \item Shape-aware fusion reached $1.83\times$ geometric-mean speedup on MatMul+Bias+GELU and $4.95\times$ in the best case.
+    \item The prototype also shows where simple static heuristics are insufficient: autotuning is the clear next step.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Reproducibility and live demo path}
+  \begin{columns}[T]
+    \column{.52\textwidth}
+    \textbf{Repository artifacts}
+    \begin{itemize}
+      \item 138-test CPU suite plus GitHub Actions;
+      \item verified CSV/JSON/Markdown/LaTeX results;
+      \item benchmark plots and metadata;
+      \item report and presentation LaTeX sources.
+    \end{itemize}
+    \column{.44\textwidth}
+    \textbf{Demo commands}
+    \begin{itemize}
+      \item \texttt{python -m pytest -q}
+      \item \texttt{python examples/compile\_demo.py --device cpu}
+      \item \texttt{python -m benchmarks.run\_benchmarks --quick}
+    \end{itemize}
+  \end{columns}
+  \vspace{12pt}
+  \centering\Large Questions?
+\end{frame}
+
+\end{document}

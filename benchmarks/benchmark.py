@@ -90,18 +90,47 @@ def make_torch_inputs(plan, torch, device="cuda", seed: int = 0) -> dict[str, ob
     }
 
 
-def _time_cuda(fn: Callable[[], object], torch, warmup: int, repeats: int) -> float:
+def _percentile(values: list[float], percentile: float) -> float:
+    if not values:
+        raise ValueError("percentile requires at least one value")
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, round((percentile / 100) * (len(ordered) - 1))))
+    return ordered[index]
+
+
+def _time_cuda_samples(fn: Callable[[], object], torch, warmup: int, repeats: int) -> list[float]:
     for _ in range(warmup):
         fn()
     torch.cuda.synchronize()
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
-    start.record()
+    samples: list[float] = []
     for _ in range(repeats):
+        start = torch.cuda.Event(enable_timing=True)
+        end = torch.cuda.Event(enable_timing=True)
+        start.record()
         fn()
-    end.record()
-    torch.cuda.synchronize()
-    return start.elapsed_time(end) / repeats
+        end.record()
+        torch.cuda.synchronize()
+        samples.append(start.elapsed_time(end))
+    return samples
+
+
+def _time_cuda(fn: Callable[[], object], torch, warmup: int, repeats: int) -> float:
+    samples = _time_cuda_samples(fn, torch, warmup, repeats)
+    return sum(samples) / len(samples)
+
+
+def _performance_metrics(m: int, n: int, k: int, time_ms: float | None) -> dict[str, float | None]:
+    if not time_ms:
+        return {"tflops": None, "memory_gb_s": None}
+    seconds = time_ms / 1e3
+    flops = 2.0 * m * n * k
+    # FP32 reads for A/B plus one output write. Epilogue traffic is small for
+    # bias-only workloads and intentionally not counted exactly here.
+    bytes_moved = 4.0 * ((m * k) + (k * n) + (m * n))
+    return {
+        "tflops": flops / seconds / 1e12,
+        "memory_gb_s": bytes_moved / seconds / 1e9,
+    }
 
 
 def _count_kernel_launches(fn: Callable[[], object], torch) -> int | None:
@@ -124,8 +153,12 @@ def _count_kernel_launches(fn: Callable[[], object], torch) -> int | None:
         return None
 
 
-def _max_abs_error(got, expected, torch) -> float:
-    return float(torch.max(torch.abs(got - expected)).detach().cpu().item())
+def _error_metrics(got, expected, torch) -> tuple[float, float]:
+    error = torch.abs(got - expected)
+    return (
+        float(torch.max(error).detach().cpu().item()),
+        float(torch.mean(error).detach().cpu().item()),
+    )
 
 
 def _git_commit() -> str:
@@ -143,6 +176,7 @@ def benchmark_one(
     shape: tuple[int, int, int],
     warmup: int,
     repeats: int,
+    include_torch_compile: bool = False,
 ) -> list[dict[str, object]]:
     torch, _triton = _import_gpu_runtime()
     m, n, k = shape
@@ -158,6 +192,8 @@ def benchmark_one(
     variants: list[tuple[str, Callable[[], object], TileConfig | None]] = [
         ("torch_unfused", unfused, None),
     ]
+    if include_torch_compile and hasattr(torch, "compile"):
+        variants.append(("torch_compile_unfused", torch.compile(unfused), None))
 
     shape_config = choose_tile_config(m, n, k)
     fixed_config = fixed_tile_config()
@@ -184,9 +220,15 @@ def benchmark_one(
             "k": k,
             "variant": variant_name,
             "time_ms": None,
+            "median_ms": None,
+            "p95_ms": None,
+            "tflops": None,
+            "memory_gb_s": None,
             "speedup_vs_unfused": None,
             "kernel_launches": None,
             "max_abs_error": None,
+            "mean_abs_error": None,
+            "correctness_passed": None,
             "error_message": None,
         }
         if config is not None:
@@ -194,9 +236,16 @@ def benchmark_one(
         try:
             got = fn()
             torch.cuda.synchronize()
-            row["max_abs_error"] = _max_abs_error(got, expected, torch)
-            elapsed = _time_cuda(fn, torch, warmup, repeats)
+            max_error, mean_error = _error_metrics(got, expected, torch)
+            row["max_abs_error"] = max_error
+            row["mean_abs_error"] = mean_error
+            row["correctness_passed"] = bool(max_error <= 1e-4)
+            samples = _time_cuda_samples(fn, torch, warmup, repeats)
+            elapsed = sum(samples) / len(samples)
             row["time_ms"] = elapsed
+            row["median_ms"] = _percentile(samples, 50)
+            row["p95_ms"] = _percentile(samples, 95)
+            row.update(_performance_metrics(m, n, k, elapsed))
             row["kernel_launches"] = _count_kernel_launches(fn, torch)
             if variant_name == "torch_unfused":
                 unfused_ms = elapsed
@@ -247,16 +296,67 @@ def write_results(rows: Iterable[dict[str, object]], output_dir: str | Path) -> 
     return csv_path, json_path
 
 
+def _selected_shapes(quick: bool, shape_filter: str | None = None):
+    shapes = QUICK_SHAPES if quick else DEFAULT_SHAPES
+    if shape_filter:
+        shapes = tuple((name, shape) for name, shape in shapes if shape_filter in name)
+    return shapes
+
+
+def dry_run_results(quick: bool = False, shape_filter: str | None = None) -> list[dict[str, object]]:
+    """Build the complete benchmark result schema without importing CUDA libraries."""
+    rows: list[dict[str, object]] = []
+    variants = ("torch_unfused", "torch_compile_unfused", "fused_shape_aware", "fused_fixed_tile")
+    for workload in WORKLOADS:
+        for shape_name, shape in _selected_shapes(quick, shape_filter):
+            m, n, k = shape
+            for variant in variants:
+                row: dict[str, object] = {
+                    "workload": workload.name,
+                    "shape_name": shape_name,
+                    "m": m,
+                    "n": n,
+                    "k": k,
+                    "variant": variant,
+                    "time_ms": None,
+                    "median_ms": None,
+                    "p95_ms": None,
+                    "tflops": None,
+                    "memory_gb_s": None,
+                    "speedup_vs_unfused": None,
+                    "kernel_launches": None,
+                    "max_abs_error": None,
+                    "mean_abs_error": None,
+                    "correctness_passed": None,
+                    "error_message": "dry-run: CUDA execution not performed",
+                }
+                if variant == "fused_shape_aware":
+                    row.update(asdict(choose_tile_config(m, n, k)))
+                elif variant == "fused_fixed_tile":
+                    row.update(asdict(fixed_tile_config()))
+                rows.append(row)
+    return rows
+
+
 def run_benchmarks(
     output_dir: str | Path = "results",
     warmup: int = 10,
     repeats: int = 50,
     quick: bool = False,
+    include_torch_compile: bool = False,
+    shape_filter: str | None = None,
+    dry_run: bool = False,
 ) -> list[dict[str, object]]:
-    shapes = QUICK_SHAPES if quick else DEFAULT_SHAPES
+    if dry_run:
+        rows = dry_run_results(quick, shape_filter)
+        write_results(rows, output_dir)
+        return rows
+
     rows: list[dict[str, object]] = []
     for workload in WORKLOADS:
-        for shape_name, shape in shapes:
-            rows.extend(benchmark_one(workload, shape_name, shape, warmup, repeats))
+        for shape_name, shape in _selected_shapes(quick, shape_filter):
+            rows.extend(
+                benchmark_one(workload, shape_name, shape, warmup, repeats, include_torch_compile)
+            )
     write_results(rows, output_dir)
     return rows

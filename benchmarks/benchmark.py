@@ -46,6 +46,21 @@ DEFAULT_SHAPES = (
 
 QUICK_SHAPES = DEFAULT_SHAPES[:3]
 
+TRANSFORMER_SHAPES = (
+    ("bert_base_ffn_expand", (512, 3072, 768)),
+    ("bert_base_ffn_project", (512, 768, 3072)),
+    ("llama_like_ffn_expand", (512, 4096, 1024)),
+    ("llama_like_ffn_project", (512, 1024, 4096)),
+    ("skinny_decode", (16, 4096, 1024)),
+)
+
+SUITES = {
+    "default": DEFAULT_SHAPES,
+    "quick": QUICK_SHAPES,
+    "transformer": TRANSFORMER_SHAPES,
+    "all": DEFAULT_SHAPES + TRANSFORMER_SHAPES,
+}
+
 
 def build_workload_graph(workload: Workload, m: int, n: int, k: int) -> Graph:
     graph = Graph()
@@ -98,12 +113,16 @@ def _percentile(values: list[float], percentile: float) -> float:
     return ordered[index]
 
 
-def _time_cuda_samples(fn: Callable[[], object], torch, warmup: int, repeats: int) -> list[float]:
+def _time_cuda_samples(fn: Callable[[], object], torch, warmup: int, repeats: int, flush_cache: bool = False) -> list[float]:
+    flush_buffer = torch.empty(8 * 1024 * 1024, device="cuda", dtype=torch.float32) if flush_cache else None
     for _ in range(warmup):
         fn()
     torch.cuda.synchronize()
     samples: list[float] = []
     for _ in range(repeats):
+        if flush_buffer is not None:
+            flush_buffer.zero_()
+            torch.cuda.synchronize()
         start = torch.cuda.Event(enable_timing=True)
         end = torch.cuda.Event(enable_timing=True)
         start.record()
@@ -114,8 +133,18 @@ def _time_cuda_samples(fn: Callable[[], object], torch, warmup: int, repeats: in
     return samples
 
 
+def _time_wall_samples(fn: Callable[[], object], torch, repeats: int) -> list[float]:
+    samples: list[float] = []
+    for _ in range(repeats):
+        started = time.perf_counter()
+        fn()
+        torch.cuda.synchronize()
+        samples.append((time.perf_counter() - started) * 1e3)
+    return samples
+
+
 def _time_cuda(fn: Callable[[], object], torch, warmup: int, repeats: int) -> float:
-    samples = _time_cuda_samples(fn, torch, warmup, repeats)
+    samples = _time_cuda_samples(fn, torch, warmup, repeats, flush_cache)
     return sum(samples) / len(samples)
 
 
@@ -186,6 +215,7 @@ def benchmark_one(
     repeats: int,
     include_torch_compile: bool = False,
     exclude_variants: tuple[str, ...] = (),
+    flush_cache: bool = False,
 ) -> list[dict[str, object]]:
     torch, _triton = _import_gpu_runtime()
     m, n, k = shape
@@ -230,6 +260,7 @@ def benchmark_one(
             "k": k,
             "variant": variant_name,
             "time_ms": None,
+            "wall_time_ms": None,
             "median_ms": None,
             "p95_ms": None,
             "iqr_ms": None,
@@ -255,9 +286,11 @@ def benchmark_one(
             row["max_rel_error"] = max_rel_error
             row["l2_rel_error"] = l2_rel_error
             row["correctness_passed"] = passed
-            samples = _time_cuda_samples(fn, torch, warmup, repeats)
+            samples = _time_cuda_samples(fn, torch, warmup, repeats, flush_cache)
             elapsed = sum(samples) / len(samples)
             row["time_ms"] = elapsed
+            wall_samples = _time_wall_samples(fn, torch, repeats)
+            row["wall_time_ms"] = sum(wall_samples) / len(wall_samples)
             row["median_ms"] = _percentile(samples, 50)
             row["p95_ms"] = _percentile(samples, 95)
             row["iqr_ms"] = _percentile(samples, 75) - _percentile(samples, 25)
@@ -295,9 +328,10 @@ def write_results(rows: Iterable[dict[str, object]], output_dir: str | Path) -> 
 
     torch_meta: dict[str, object] = {}
     try:
-        torch, _triton = _import_gpu_runtime()
+        torch, triton = _import_gpu_runtime()
         torch_meta = {
             "torch_version": torch.__version__,
+            "triton_version": triton.__version__,
             "cuda_version": torch.version.cuda,
             "gpu_name": torch.cuda.get_device_name(0),
         }
@@ -312,21 +346,23 @@ def write_results(rows: Iterable[dict[str, object]], output_dir: str | Path) -> 
     return csv_path, json_path
 
 
-def _selected_shapes(quick: bool, shape_filter: str | None = None):
-    shapes = QUICK_SHAPES if quick else DEFAULT_SHAPES
+def _selected_shapes(quick: bool, shape_filter: str | None = None, suite: str = "default"):
+    if suite not in SUITES:
+        raise ValueError(f"Unknown benchmark suite {suite!r}; expected one of {sorted(SUITES)}.")
+    shapes = SUITES["quick" if quick else suite]
     if shape_filter:
         shapes = tuple((name, shape) for name, shape in shapes if shape_filter in name)
     return shapes
 
 
-def dry_run_results(quick: bool = False, shape_filter: str | None = None, exclude_variants: tuple[str, ...] = ()) -> list[dict[str, object]]:
+def dry_run_results(quick: bool = False, shape_filter: str | None = None, exclude_variants: tuple[str, ...] = (), suite: str = "default") -> list[dict[str, object]]:
     """Build the complete benchmark result schema without importing CUDA libraries."""
     rows: list[dict[str, object]] = []
     variants = tuple(
         v for v in ("torch_unfused", "torch_compile_unfused", "fused_shape_aware", "fused_fixed_tile") if v not in exclude_variants
     )
     for workload in WORKLOADS:
-        for shape_name, shape in _selected_shapes(quick, shape_filter):
+        for shape_name, shape in _selected_shapes(quick, shape_filter, suite):
             m, n, k = shape
             for variant in variants:
                 row: dict[str, object] = {
@@ -337,6 +373,7 @@ def dry_run_results(quick: bool = False, shape_filter: str | None = None, exclud
                     "k": k,
                     "variant": variant,
                     "time_ms": None,
+                    "wall_time_ms": None,
                     "median_ms": None,
                     "p95_ms": None,
                     "iqr_ms": None,
@@ -368,17 +405,19 @@ def run_benchmarks(
     shape_filter: str | None = None,
     dry_run: bool = False,
     exclude_variants: tuple[str, ...] = (),
+    suite: str = "default",
+    flush_cache: bool = False,
 ) -> list[dict[str, object]]:
     if dry_run:
-        rows = dry_run_results(quick, shape_filter, exclude_variants)
+        rows = dry_run_results(quick, shape_filter, exclude_variants, suite)
         write_results(rows, output_dir)
         return rows
 
     rows: list[dict[str, object]] = []
     for workload in WORKLOADS:
-        for shape_name, shape in _selected_shapes(quick, shape_filter):
+        for shape_name, shape in _selected_shapes(quick, shape_filter, suite):
             rows.extend(
-                benchmark_one(workload, shape_name, shape, warmup, repeats, include_torch_compile, exclude_variants)
+                benchmark_one(workload, shape_name, shape, warmup, repeats, include_torch_compile, exclude_variants, flush_cache)
             )
     write_results(rows, output_dir)
     return rows

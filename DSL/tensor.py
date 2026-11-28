@@ -85,6 +85,13 @@ def _unary(x, op):
         raise TypeError(f"expected Tensor, got {type(x).__name__}")
     return Tensor._from_op(op, (x,), x.shape)
 
+
+def infer_shape(x):
+    """Return the statically inferred shape of an intermediate DSL tensor."""
+    if not isinstance(x, Tensor):
+        raise TypeError(f"infer_shape expects Tensor, got {type(x).__name__}")
+    return tuple(x.shape)
+
 def relu(x): return _unary(x, OpType.RELU)
 def gelu(x): return _unary(x, OpType.GELU)
 

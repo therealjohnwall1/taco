@@ -134,3 +134,20 @@ def test_residual_branch_is_rejected_for_scoped_fusion():
         pass
     else:
         raise AssertionError("residual branch should not fuse")
+
+
+def test_shared_bias_across_layers_is_not_silently_fused():
+    g = Graph()
+    x = g.input("x", (4, 8))
+    w1 = g.input("w1", (8, 8))
+    w2 = g.input("w2", (8, 8))
+    bias = g.input("bias", (8,))
+    hidden = g.bias_add(g.matmul(x, w1), bias)
+    out = g.bias_add(g.matmul(g.relu(hidden), w2), bias)
+    g.set_outputs([out])
+    try:
+        match_gemm_epilogue(g)
+    except UnsupportedFusionError:
+        pass
+    else:
+        raise AssertionError("shared multi-layer bias graph is outside scoped fusion")

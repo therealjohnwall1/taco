@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
+import numpy as np
+
 
 class Device(Enum):
     """Logical device where a tensor lives. Metadata only."""
@@ -32,6 +34,7 @@ class OpType(Enum):
     RELU = "relu"
     GELU = "gelu"
     RESHAPE = "reshape"
+    CONSTANT = "constant"
 
 
 #: Human-readable names used when printing the IR.
@@ -43,6 +46,7 @@ _OP_DISPLAY: dict[OpType, str] = {
     OpType.RELU: "ReLU",
     OpType.GELU: "GELU",
     OpType.RESHAPE: "Reshape",
+    OpType.CONSTANT: "Constant",
 }
 
 _SUPPORTED_DTYPE = "float32"
@@ -262,6 +266,52 @@ class Graph:
         )
         self.inputs.append(tensor)
         return tensor
+
+    def constant(
+        self,
+        value: np.ndarray,
+        device: Device | str = Device.CUDA,
+        name: Optional[str] = None,
+    ) -> TensorValue:
+        """Create a constant tensor backed by an immutable float32 buffer."""
+        if not isinstance(value, np.ndarray):
+            raise TypeError(
+                f"Constant value must be np.ndarray, got {type(value).__name__}."
+            )
+        if value.dtype != np.dtype(np.float32):
+            raise ValueError(
+                f"Constant value must be float32, got {value.dtype}."
+            )
+        buf = np.array(value, dtype=np.float32, copy=True, order="C")
+        buf.setflags(write=False)
+        clean_shape = _validate_shape(tuple(buf.shape))
+        clean_device = _normalize_device(device)
+        if name is None:
+            tensor_name = self._fresh_value_name()
+        else:
+            if not isinstance(name, str) or not name:
+                raise ValueError(
+                    f"Constant name must be a non-empty string, got {name!r}."
+                )
+            if name in self._used_value_names():
+                raise ValueError(f"Duplicate tensor name {name!r} in graph.")
+            tensor_name = name
+        out = TensorValue(
+            name=tensor_name,
+            shape=clean_shape,
+            dtype="float32",
+            storage=self._fresh_storage(clean_device),
+            producer=None,
+        )
+        node = OpNode(
+            op_type=OpType.CONSTANT,
+            inputs=[],
+            outputs=[out],
+            attrs={"value": buf},
+        )
+        out.producer = node
+        self.nodes.append(node)
+        return out
 
     # -- binary / unary ops -----------------------------------------------
 

@@ -1,7 +1,7 @@
 import csv
 import json
 
-from benchmarks.benchmark import WORKLOADS, build_workload_graph, write_results
+from benchmarks.benchmark import WORKLOADS, build_workload_graph, dry_run_results, write_results
 from KernelGenerate.fusion import match_gemm_epilogue
 
 
@@ -39,3 +39,19 @@ def test_write_results_creates_csv_json_and_metadata(tmp_path):
     assert rows[0]["workload"] == "matmul"
     assert json.loads(json_path.read_text())[0]["variant"] == "torch_unfused"
     assert (tmp_path / "run_metadata.json").exists()
+
+
+def test_dry_run_results_include_schema_and_tile_configs():
+    rows = dry_run_results(quick=True, shape_filter="square_small")
+    assert len(rows) == len(WORKLOADS) * 4
+    assert {row["variant"] for row in rows} == {
+        "torch_unfused",
+        "torch_compile_unfused",
+        "fused_shape_aware",
+        "fused_fixed_tile",
+    }
+    assert all("median_ms" in row and "tflops" in row for row in rows)
+    shape_row = next(row for row in rows if row["variant"] == "fused_shape_aware")
+    assert shape_row["block_m"] > 0
+    fixed_row = next(row for row in rows if row["variant"] == "fused_fixed_tile")
+    assert fixed_row["block_m"] == 128

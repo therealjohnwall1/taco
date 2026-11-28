@@ -153,11 +153,15 @@ def _count_kernel_launches(fn: Callable[[], object], torch) -> int | None:
         return None
 
 
-def _error_metrics(got, expected, torch) -> tuple[float, float]:
+def _error_metrics(got, expected, torch) -> tuple[float, float, float, bool]:
     error = torch.abs(got - expected)
+    scale = torch.maximum(torch.abs(expected), torch.ones_like(expected))
+    rel_error = error / scale
     return (
         float(torch.max(error).detach().cpu().item()),
         float(torch.mean(error).detach().cpu().item()),
+        float(torch.max(rel_error).detach().cpu().item()),
+        bool(torch.allclose(got, expected, rtol=1e-4, atol=1e-5)),
     )
 
 
@@ -228,6 +232,7 @@ def benchmark_one(
             "kernel_launches": None,
             "max_abs_error": None,
             "mean_abs_error": None,
+            "max_rel_error": None,
             "correctness_passed": None,
             "error_message": None,
         }
@@ -236,10 +241,11 @@ def benchmark_one(
         try:
             got = fn()
             torch.cuda.synchronize()
-            max_error, mean_error = _error_metrics(got, expected, torch)
+            max_error, mean_error, max_rel_error, passed = _error_metrics(got, expected, torch)
             row["max_abs_error"] = max_error
             row["mean_abs_error"] = mean_error
-            row["correctness_passed"] = bool(max_error <= 1e-4)
+            row["max_rel_error"] = max_rel_error
+            row["correctness_passed"] = passed
             samples = _time_cuda_samples(fn, torch, warmup, repeats)
             elapsed = sum(samples) / len(samples)
             row["time_ms"] = elapsed

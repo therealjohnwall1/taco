@@ -1,0 +1,299 @@
+\documentclass{article}
+
+\usepackage[final]{neurips_2023}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+
+\title{Optimizing Matrix Computations Through Shape-Aware GPU Kernel Fusion}
+
+\author{
+  Sriram Loganathan\\
+  Department of Computer Science\\
+  San José State University\\
+  \texttt{sriram.loganathan@sjsu.edu}
+  \And
+  Andy Van\\
+  Department of Computer Science\\
+  San José State University\\
+  \texttt{andy.t.van@sjsu.edu}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Machine-learning workloads commonly express dense matrix multiplication followed by bias addition and elementwise activation as separate eager operations. This organization is simple, but it can launch multiple GPU kernels and repeatedly write intermediate tensors to global memory. We present a small shape-aware compiler for statically shaped dense FP32 matrix computations on NVIDIA GPUs. The compiler lowers a restricted Python tensor DSL to a graph IR, performs static shape and type validation, applies algebraic and redundancy-elimination optimizations, recognizes legal GEMM-plus-epilogue chains, chooses tiling parameters from matrix dimensions, and emits executable tiled Triton kernels. Correctness is checked against PyTorch using normalized L2 error, and performance is measured with CUDA events over square, tall, wide, skinny, and deep-reduction matrix shapes. Across 72 verified benchmark rows on an RTX 5060, every fused result passed correctness checking; the worst normalized L2 error was $1.20\times10^{-6}$. Fusion reduced the mean kernel-launch count from 2.58 for PyTorch eager execution to exactly one. Shape-aware fusion achieved geometric-mean speedups of 1.17$\times$, 1.53$\times$, and 1.83$\times$ for MatMul+Bias, MatMul+Bias+ReLU, and MatMul+Bias+GELU respectively, with a maximum observed speedup of 4.95$\times$. The results show substantial benefit for epilogue-heavy workloads, while also exposing cases where fixed tiling or PyTorch's highly optimized GEMM implementation remains faster.
+\end{abstract}
+
+\section{Introduction}
+
+GPU machine-learning programs are frequently written as sequences of tensor operators. A representative dense layer computes
+\begin{equation}
+  Y = \operatorname{GELU}(AB+b),
+\end{equation}
+where the matrix multiplication, bias addition, and activation are conceptually separate operations. In an eager runtime, each operation may become a separate GPU kernel. That execution model introduces kernel-launch overhead and, often more importantly, writes intermediate results to global memory only to read them back in the next kernel. Kernel fusion addresses both costs by keeping the GEMM accumulator in registers and applying the epilogue before a single final store.
+
+Fusion alone is not sufficient for good GPU performance. Tiled matrix multiplication depends on block sizes along the output dimensions $M$ and $N$ and the reduction dimension $K$. A tile appropriate for a large square GEMM can waste parallelism or bandwidth on skinny, tall, wide, or deep-reduction matrices. This project therefore combines scoped operator fusion with shape-aware tile selection.
+
+We implemented a compiler pipeline for a deliberately restricted but useful class of dense FP32 computations. The system accepts a Python DSL, constructs a statically typed graph IR, validates and optimizes the graph, matches one GEMM followed by a linear elementwise epilogue chain, chooses a tile configuration, generates Triton source, and executes the result on CUDA. Unsupported graphs are rejected by the fusion matcher rather than silently compiled incorrectly. The final system includes a reproducible benchmark harness, CPU continuous integration, GPU-verified result artifacts, a command-line demonstration, and LaTeX report assets.
+
+The project makes three contributions. First, it demonstrates a complete end-to-end educational compiler pipeline from a user-facing tensor DSL to executable Triton. Second, it defines a conservative fusion contract for GEMM-centered epilogues and exposes machine-readable legality diagnostics. Third, it provides an empirical comparison of PyTorch unfused execution, fused fixed-tile execution, and fused shape-aware execution across six matrix-shape regimes.
+
+\section{Related work and background}
+
+High-performance GEMM implementations use tiling to improve data reuse across registers, shared memory, and the memory hierarchy \cite{goto2008anatomy}. Compiler frameworks such as Halide, TVM, XLA, and PyTorch 2 automate portions of scheduling, fusion, and target-specific code generation \cite{halide2013,tvm2018,xla2017,pytorch2}. Triton offers a narrower programming model in which Python-like tiled kernels compile to efficient GPU code while retaining explicit control over block dimensions and memory access \cite{triton2019}.
+
+PyTorch and TensorFlow provide the numerical correctness references and execution baselines used in this project \cite{pytorch2019,tensorflow2016}. Compared with production compilers, our scope is intentionally small: static dense FP32 rank-two matrices, forward computation only, and a narrow fusion pattern. This restricted scope makes it feasible to implement and explain the complete pipeline while still measuring the central performance phenomenon: fusion of a GEMM with its elementwise epilogue.
+
+\section{Requirements and specification}
+
+The implementation requirements derived from the project proposal were:
+
+\begin{enumerate}
+  \item expose a small Python DSL for dense FP32 tensors;
+  \item support matrix multiplication, bias addition, elementwise addition and multiplication, ReLU, GELU, reshape, and constants in the graph representation;
+  \item validate static shapes, ranks, dimensions, devices, and dtype constraints before execution;
+  \item lower the DSL to a DAG-based graph IR and execute the same semantics through a NumPy reference implementation;
+  \item implement compiler optimizations including dead-code elimination, constant folding, common-subexpression elimination, and algebraic simplification;
+  \item fuse one MatMul followed by supported linear epilogue operations when the complete graph satisfies the fusion contract;
+  \item select GEMM tile parameters using matrix dimensions rather than relying only on one fixed tile;
+  \item generate and execute tiled Triton kernels on an NVIDIA GPU;
+  \item compare numerical correctness and performance against PyTorch eager execution;
+  \item provide repeatable tests, CI, benchmark artifacts, and reproduction instructions.
+\end{enumerate}
+
+The supported fused region is intentionally narrower than a general tensor program. It consists of one rank-two MatMul whose operands are graph inputs, followed by a linear chain of bias addition, elementwise addition or multiplication with same-shaped graph inputs, ReLU, and GELU. The output shape must remain unchanged through the epilogue. Constants, reshapes inside the fused region, multiple outputs, residual branches, and chained GEMMs are outside the current fusion scope.
+
+\section{System design and architecture}
+
+Figure~\ref{fig:architecture} shows the end-to-end architecture. The frontend constructs lazy tensor expressions in Python. Lowering converts these expressions to a graph IR in which each tensor has a static shape, FP32 dtype, storage metadata, and producer node. The optimizer rewrites the graph in place for execution but also provides clone and serialization utilities for non-destructive inspection. Fusion and tiling consume the optimized graph. Compilation emits inspectable artifacts, including the selected tile configuration, fusion diagnostics, pipeline timing, and generated Triton source.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/compiler_pipeline.png}
+  \caption{Compiler pipeline from the lazy Python DSL through Graph IR validation, fusion and tile selection, Triton generation, and GPU execution.}
+  \label{fig:architecture}
+\end{figure}
+
+The public API separates compilation from execution. \texttt{compile\_module} returns a \texttt{CompileArtifact} without requiring CUDA, while \texttt{compile\_and\_run} selects the CUDA backend when available and otherwise falls back to the NumPy reference executor. This separation made most compiler logic testable on CPU-only CI runners.
+
+\subsection{Graph IR and validation}
+
+The IR is a DAG of operation nodes. Static validation enforces FP32 dtype, positive integral dimensions, rank-two GEMM operands, matching inner GEMM dimensions, exact elementwise shape equality, and rank-one bias broadcast along the output columns. Validation failures use a central exception hierarchy rooted at \texttt{ValidationError}; shape failures use \texttt{ShapeMismatchError}. The graph provides topological ordering, cycle validation, structured serialization, operation counts, pretty-printing, and deep cloning.
+
+\subsection{Optimization pipeline}
+
+The default optimizer runs algebraic simplification, common-subexpression elimination, constant folding, and dead-code elimination to a fixed point. Algebraic simplification removes identities such as $x+0$ and $x\times1$ and rewrites downstream operands. Common-subexpression elimination uses structural value numbering and canonicalizes commutative Add/Multiply operands while preserving operand order for non-commutative MatMul. Pass execution records per-pass statistics, including whether the graph changed and how many nodes were removed.
+
+\subsection{Fusion contract}
+
+Fusion is performed by a conservative matcher rather than by blindly collapsing arbitrary elementwise DAGs. The matcher walks backward from a single output through the epilogue chain until it reaches the MatMul. It rejects unsupported operations, extra graph nodes, branch points, incorrect shapes, non-input MatMul operands, and mismatched bias dimensions. Successful matching produces a \texttt{GemmEpiloguePlan} containing the MatMul, ordered epilogue nodes, external epilogue inputs, output shape, and a high-level \texttt{FusionPattern} classification. Failures produce structured diagnostics explaining why the graph is outside the backend's scope.
+
+\subsection{Shape-aware tiling and code generation}
+
+Tile selection chooses power-of-two \texttt{BLOCK\_M}, \texttt{BLOCK\_N}, and \texttt{BLOCK\_K} values from the matrix dimensions. Small or skinny matrices use narrow blocks; deep reductions use wider K blocks; larger output tiles use more warps. A conservative shared-memory estimate,
+\begin{equation}
+  (B_MK + B_KB_N)\times4\times\operatorname{num\_stages},
+\end{equation}
+prevents obviously oversized FP32 pipeline configurations. The implementation also exposes a fixed $128\times128\times32$ baseline, launch-grid calculation, shared-memory footprint, wave-efficiency estimation, and a small lookup table for standard transformer FFN proportions.
+
+Generated Triton kernels are statically shaped. They use masked boundary loads and stores, K-loop accumulation in FP32 registers, \texttt{tl.dot(..., input\_precision="ieee")}, epilogue application before the final global store, and conservative alignment hints only when dimensions are divisible by the selected block sizes. Generated source includes machine-readable shape and tile metadata. Runtime compilation caches kernels by generated-source hash, records compile latency and launch counts, validates contiguous FP32 CUDA inputs, reuses output buffers across repeated calls, and optionally dumps generated source for debugging.
+
+\section{Implementation}
+
+The repository is organized around the compiler stages rather than around a monolithic script. The principal modules are:
+
+\begin{itemize}
+  \item \texttt{DSL/}: user-facing lazy tensor API and convenience layer builders;
+  \item \texttt{IR\_Definition/}: tensor values, operation nodes, validation errors, graph construction, cloning, and serialization;
+  \item \texttt{IR\_generator/}: DSL-to-IR lowering;
+  \item \texttt{reference/}: NumPy reference executor;
+  \item \texttt{optimizer/}: pass manager and algebraic/DCE/folding/CSE passes;
+  \item \texttt{KernelGenerate/}: fusion matcher, tiling policy, Triton emitters, runtime, and cache;
+  \item \texttt{benchmarks/}: workload construction, CUDA timing, correctness checking, artifact export, and plotting;
+  \item \texttt{compiler.py}: public compile/execute API and structured pipeline artifacts.
+\end{itemize}
+
+The DSL includes conveniences for linear layers, sequential composition, and a dropout-free feed-forward block. These conveniences lower to the same primitive graph operations rather than bypassing validation. The runtime intentionally supports only the matched fusion contract on GPU; unsupported graphs remain executable through the reference backend. This behavior favors correctness and diagnosability over pretending that the prototype is a general ML compiler.
+
+\section{Testing, verification, and evaluation}
+
+\subsection{Correctness verification}
+
+The CPU suite tests IR construction, static validation, lowering, reference execution, optimizer equivalence, fusion legality, generated-source structure, tile selection, compile artifacts, CLI behavior, benchmark schema, and plotting/export utilities. At the final revision the local suite reports 138 passing tests with two environment-dependent skips; GitHub Actions passes on the same branch. GPU execution is numerically compared with PyTorch eager output using normalized L2 error:
+\begin{equation}
+  \epsilon_{L2}=\frac{\lVert y_{\mathrm{fused}}-y_{\mathrm{torch}}\rVert_2}{\max(\lVert y_{\mathrm{torch}}\rVert_2,10^{-12})}.
+\end{equation}
+A row passes when $\epsilon_{L2}\leq10^{-4}$. Normalized L2 error is more appropriate than bitwise equality because FP32 reduction order differs across GPU implementations, especially for large $K$.
+
+\subsection{Benchmark methodology}
+
+Benchmarks cover four operator chains---MatMul, MatMul+Bias, MatMul+Bias+ReLU, and MatMul+Bias+GELU---across six shape regimes: small square, large square, tall, wide, skinny-M, and deep-K. Each workload-shape pair compares PyTorch unfused eager execution, fused shape-aware Triton, and fused fixed-tile Triton, yielding 72 rows. Timing uses CUDA events after warmup, with 50 timed repetitions by default. The exported schema includes mean event time, end-to-end wall time, median, p95, interquartile range, TFLOP/s, estimated memory bandwidth, kernel-launch count, correctness errors, and pass/fail status. Metadata records the git commit, GPU, CUDA, PyTorch, and Triton versions.
+
+The verified final run used an NVIDIA GeForce RTX 5060, CUDA 13.2, PyTorch 2.15.0+cu132, Triton 3.9.0, and repository commit \texttt{308d73c}. All measurements and figures in this report come from the committed \texttt{results/} artifact set.
+
+\section{Results and discussion}
+
+\subsection{Correctness}
+
+All 72 benchmark rows completed and all 72 correctness checks passed. The worst normalized L2 error was $1.20\times10^{-6}$, far below the $10^{-4}$ threshold. The largest observed absolute elementwise error was $8.09\times10^{-4}$ on large-magnitude deep-K outputs, but its normalized error remained small. Figure~\ref{fig:correctness} shows that maximum normalized errors are orders of magnitude below the acceptance threshold.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=.86\linewidth]{figures/correctness_l2_error.png}
+  \caption{Maximum normalized L2 correctness error by workload. Every row passed; errors reflect reduction-order differences rather than incorrect epilogue semantics.}
+  \label{fig:correctness}
+\end{figure}
+
+\subsection{Kernel launches}
+
+Fusion reliably collapses each supported operator chain to one kernel. PyTorch eager execution averaged 2.58 launches across the benchmark suite, with simple MatMul using fewer launches and activation chains using up to four. Both fused variants launched exactly once in every row (Figure~\ref{fig:launches}). This validates the central structural claim of the compiler independent of timing noise.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=.78\linewidth]{figures/kernel_launch_comparison.png}
+  \caption{Mean CUDA kernel-launch count. Fusion reduces every supported chain to one launch.}
+  \label{fig:launches}
+\end{figure}
+
+\subsection{Speedup by workload}
+
+Figure~\ref{fig:geomean} summarizes geometric-mean speedup over PyTorch unfused execution. Shape-aware fusion performs best when there is a meaningful epilogue: 1.17$\times$ for MatMul+Bias, 1.53$\times$ for MatMul+Bias+ReLU, and 1.83$\times$ for MatMul+Bias+GELU. It is only 0.88$\times$ for pure MatMul, where fusion provides no epilogue benefit and PyTorch's mature GEMM implementation is especially strong. Across all workloads, the geometric means are 1.30$\times$ for shape-aware fusion and 1.20$\times$ for fixed-tile fusion.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=.92\linewidth]{figures/speedup_geomean_by_workload.png}
+  \caption{Geometric-mean speedup by operator chain. Fusion benefit grows as epilogue work increases; pure MatMul remains a difficult baseline.}
+  \label{fig:geomean}
+\end{figure}
+
+The fixed-tile baseline is not uniformly worse. It is better for pure MatMul in aggregate and sometimes for large square matrices, where the shape-aware heuristic can choose a configuration with less favorable occupancy or cache behavior. Conversely, fixed tiling is poor for deep-K activation chains and several skinny cases. This mixed result is important: shape-aware selection helps, but the current heuristic is not a substitute for empirical autotuning.
+
+\subsection{Shape dependence}
+
+Figure~\ref{fig:heatmap} shows speedups for each workload-shape combination. The largest improvements occur in epilogue-heavy chains and shapes where unfused execution performs extra memory traffic or launches. Examples include 4.95$\times$ for wide MatMul+Bias+GELU, 4.87$\times$ for small-square MatMul+Bias+ReLU, 3.89$\times$ for skinny-M MatMul+Bias+GELU, and 3.60$\times$ for tall MatMul+Bias+ReLU. Figure~\ref{fig:widecase} isolates the wide GELU case: PyTorch unfused execution took 0.439 ms, while the shape-aware fused kernel took 0.089 ms.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=.96\linewidth]{figures/shape_aware_speedup_heatmap.png}
+  \caption{Shape-aware fused speedup for every workload-shape pair. Benefits are largest for epilogue-heavy chains but vary significantly by matrix shape.}
+  \label{fig:heatmap}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=.78\linewidth]{figures/wide_gelu_case_study.png}
+  \caption{Wide MatMul+Bias+GELU case study. The shape-aware fused kernel is approximately 4.95$\times$ faster than PyTorch unfused execution.}
+  \label{fig:widecase}
+\end{figure}
+
+The regressions are equally informative. Pure MatMul on tall matrices, MatMul+Bias on deep-K, and some large-square activation chains are slower than PyTorch eager execution. These cases have several explanations. First, PyTorch dispatches GEMM to highly tuned vendor libraries, so there is little overhead left to remove when no epilogue exists. Second, several benchmark matrices are small enough that sub-millisecond timing is sensitive to launch and synchronization noise. Third, the tiling heuristic is static and deterministic; it does not measure candidate configurations. Finally, our FP32 Triton kernel is a single straightforward tiling rather than a swizzled, occupancy-aware, or split-K implementation.
+
+\section{Limitations}
+
+The compiler is a scoped prototype rather than a general replacement for PyTorch or TVM. Its principal limitations are:
+
+\begin{itemize}
+  \item only dense rank-two FP32 tensors are supported;
+  \item only forward execution is implemented, with no gradients or autodiff integration;
+  \item fused GPU execution supports one GEMM plus a restricted linear epilogue chain;
+  \item residual branches, chained GEMMs, multi-output graphs, sparse matrices, dynamic shapes, and most tensor operators are unsupported;
+  \item shape-aware tiling is heuristic rather than autotuned;
+  \item benchmark matrices are small enough that some measurements are sensitive to sub-millisecond launch overhead and noise;
+  \item the evaluation compares primarily against PyTorch eager execution, not a fully optimized production compiler baseline;
+  \item generated Triton uses a straightforward tiling schedule without split-K or advanced cache-aware swizzling.
+\end{itemize}
+
+These limitations are explicit in the implementation. The fusion matcher rejects unsupported graphs instead of generating incorrect kernels.
+
+\section{Software process and teamwork}
+
+The project was developed iteratively through feature branches, pull requests, unit tests, and GitHub Actions CI. Implementation work was organized around compiler stages: DSL/IR, validation, optimizer passes, Triton runtime, fusion, tiling, end-to-end pipeline, benchmark harness, and reporting artifacts. The repository history was restored after local work was lost, using the instructor-approved AI-assisted reconstruction process; the final repository contains real incremental implementation and test commits rather than empty placeholder commits. AI assistance was used within the instructor's stated policy, and the resulting system was validated through automated tests and hardware benchmark execution.
+
+Both authors participated in project design, implementation review, debugging, evaluation interpretation, and presentation preparation. Sriram Loganathan coordinated repository integration, compiler/runtime implementation, benchmark collection, and report preparation. Andy Van contributed to workload design, correctness review, evaluation analysis, and presentation preparation. The public repository, branch history, test suite, CI logs, benchmark artifacts, and final report sources constitute the process evidence.
+
+\section{Reproducibility and artifacts}
+
+The repository is available at \url{https://github.com/therealjohnwall1/CS152FinalProject}. Relevant artifacts include:
+
+\begin{itemize}
+  \item \texttt{results/benchmark\_results.csv} and \texttt{.json}: raw verified measurements;
+  \item \texttt{results/benchmark\_summary.md}: complete Markdown result table;
+  \item \texttt{results/benchmark\_table.tex}: LaTeX-ready benchmark table;
+  \item \texttt{results/run\_metadata.json}: GPU/CUDA/PyTorch/Triton/git metadata;
+  \item \texttt{results/*.png}: per-shape and aggregate benchmark figures;
+  \item \texttt{report/}: this paper's LaTeX source, figure generator, and compiled PDF;
+  \item \texttt{presentation/}: Beamer source, compiled slides, and two-speaker script;
+  \item \texttt{examples/compile\_demo.py}: CPU-runnable end-to-end compilation demonstration.
+\end{itemize}
+
+The CPU test suite can be reproduced with:
+
+\begin{lstlisting}[language=bash,basicstyle=\ttfamily\small]
+python -m pip install -r requirements.txt
+python -m pytest -q
+\end{lstlisting}
+
+On an NVIDIA Linux or WSL2 system, the GPU benchmark can be reproduced with:
+
+\begin{lstlisting}[language=bash,basicstyle=\ttfamily\small]
+python -m pip install -r requirements.txt -r requirements-gpu.txt
+python -m benchmarks.run_benchmarks --output-dir results
+python -m benchmarks.plot_benchmarks \
+  --input results/benchmark_results.csv --output-dir results
+\end{lstlisting}
+
+\section{Conclusion}
+
+The final system demonstrates a complete shape-aware fusion compiler for a restricted but meaningful class of matrix computations. It validates static graph structure, optimizes the IR, conservatively identifies legal fusion opportunities, chooses tile parameters from matrix shape, emits executable Triton, and verifies both correctness and performance. The central performance conclusion is nuanced: fusion is highly beneficial when it removes real epilogue launches and memory traffic, but shape-aware tiling is not universally superior to fixed tiling, and neither approach automatically beats PyTorch's optimized GEMM when there is no epilogue to fuse. The strongest results---up to 4.95$\times$ speedup with correct outputs---show that even a small compiler can capture meaningful GPU optimization opportunities when fusion legality, shape information, and measurement are treated as first-class parts of the design.
+
+\begin{thebibliography}{9}
+\small
+
+\bibitem[Abadi et al.(2016)]{tensorflow2016}
+Martín Abadi, Paul Barham, et al.
+TensorFlow: A system for large-scale machine learning.
+In \emph{12th USENIX Symposium on Operating Systems Design and Implementation}, pages 265--283, 2016.
+
+\bibitem[Ansel et al.(2024)]{pytorch2}
+Jason Ansel, Edward Yang, et al.
+PyTorch 2: Faster machine learning through dynamic Python bytecode transformation and graph compilation.
+In \emph{Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems}, pages 929--947, 2024.
+
+\bibitem[Chen et al.(2018)]{tvm2018}
+Tianqi Chen, Thierry Moreau, et al.
+TVM: An automated end-to-end optimizing compiler for deep learning.
+In \emph{13th USENIX Symposium on Operating Systems Design and Implementation}, pages 578--594, 2018.
+
+\bibitem[Goto and van de Geijn(2008)]{goto2008anatomy}
+Kazushige Goto and Robert A. van de Geijn.
+Anatomy of high-performance matrix multiplication.
+\emph{ACM Transactions on Mathematical Software}, 34(3):1--25, 2008.
+
+\bibitem[Leary and Wang(2017)]{xla2017}
+Chris Leary and Todd Wang.
+XLA: TensorFlow, compiled.
+TensorFlow Dev Summit, 2017.
+
+\bibitem[Paszke et al.(2019)]{pytorch2019}
+Adam Paszke, Sam Gross, et al.
+PyTorch: An imperative style, high-performance deep learning library.
+In \emph{Advances in Neural Information Processing Systems}, volume 32, 2019.
+
+\bibitem[Ragan-Kelley et al.(2013)]{halide2013}
+Jonathan Ragan-Kelley, Connelly Barnes, et al.
+Halide: A language and compiler for optimizing parallelism, locality, and recomputation in image processing pipelines.
+In \emph{Proceedings of the 34th ACM SIGPLAN Conference on Programming Language Design and Implementation}, pages 519--530, 2013.
+
+\bibitem[Tillet et al.(2019)]{triton2019}
+Philippe Tillet, Hsiang-Tsung Kung, and David Cox.
+Triton: An intermediate language and compiler for tiled neural network computations.
+In \emph{Proceedings of the 3rd ACM SIGPLAN International Workshop on Machine Learning and Programming Languages}, pages 10--19, 2019.
+
+\end{thebibliography}
+
+\end{document}

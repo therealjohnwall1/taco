@@ -1,1 +1,1 @@
-from .tensor import Tensor, OpType, relu, gelu
+from .tensor import Tensor, OpType, Sequential, relu, gelu, linear, ffn_block

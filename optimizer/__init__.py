@@ -2,6 +2,7 @@
 
 from .manager import PassManager, optimize
 from .passes import (
+    AlgebraicSimplification,
     CommonSubexpressionElimination,
     ConstantFolding,
     DeadCodeElimination,
@@ -10,6 +11,7 @@ from .passes import (
 
 __all__ = [
     "Pass",
+    "AlgebraicSimplification",
     "PassManager",
     "DeadCodeElimination",
     "ConstantFolding",

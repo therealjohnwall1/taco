@@ -59,3 +59,43 @@ def test_strict_cuda_device_raises_when_cuda_unavailable(monkeypatch):
     monkeypatch.setattr("compiler._cuda_ready", lambda: False)
     with pytest.raises(RuntimeError, match="CUDA execution requested"):
         compile_and_run(make_graph(), make_inputs(), device="cuda", optimize_graph=False)
+
+
+def test_compile_module_records_pipeline_stage_times():
+    artifact = compile_module(make_graph(), optimize_graph=True)
+    assert artifact.trace is not None
+    assert "optimize" in artifact.trace.stage_times_ms
+    assert "fusion_match" in artifact.trace.stage_times_ms
+    assert "tile_select_and_codegen" in artifact.trace.stage_times_ms
+
+
+def test_verbose_compile_and_run_logs_pipeline(capsys):
+    result = compile_and_run(make_graph(), make_inputs(), device="cpu", optimize_graph=False, verbose=True)
+    assert result.backend == "reference-cpu"
+    output = capsys.readouterr().out
+    assert "compile: backend=triton" in output
+    assert "execute: backend=reference-cpu" in output
+    assert "trace:" in output
+
+
+def test_compile_artifact_exports_structured_diagnostics():
+    artifact = compile_module(make_graph(), optimize_graph=False)
+    exported = artifact.to_dict(include_source=True)
+    assert exported["backend"] == "triton"
+    assert exported["tile_config"]["block_m"] > 0
+    assert "fusion_match" in exported["stage_times_ms"]
+    assert "tl.dot" in exported["triton_source"]
+
+
+def test_compile_demo_script_executes_on_cpu():
+    import subprocess
+    import sys
+
+    completed = subprocess.run(
+        [sys.executable, "examples/compile_demo.py", "--device", "cpu"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "backend=reference-cpu" in completed.stdout
+    assert "output_shape=(8, 4)" in completed.stdout

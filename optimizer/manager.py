@@ -35,6 +35,7 @@ def optimize(graph: Graph, passes: list[Pass] | None = None) -> Graph:
     ``graph.nodes`` and ``graph.outputs`` are rewritten.
     """
     from .passes import (
+        AlgebraicSimplification,
         CommonSubexpressionElimination,
         ConstantFolding,
         DeadCodeElimination,
@@ -44,6 +45,7 @@ def optimize(graph: Graph, passes: list[Pass] | None = None) -> Graph:
         passes
         if passes is not None
         else [
+            AlgebraicSimplification(),
             CommonSubexpressionElimination(),
             ConstantFolding(),
             DeadCodeElimination(),

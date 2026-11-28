@@ -38,3 +38,5 @@ python -m benchmarks.plot_benchmarks --input results/benchmark_results.csv --out
 This writes a Markdown summary table and, when matplotlib is installed, timing and fixed-vs-shape-aware TFLOP/s figures.
 
 The fused backend currently supports one matrix multiplication followed by a linear chain of bias addition, elementwise addition/multiplication with graph inputs, ReLU, and GELU. Constants, reshapes, multi-output graphs, and chained GEMMs are outside the current fused-kernel scope and should run through the reference executor or future unfused backend.
+
+The public end-to-end API is `compile_and_run(graph, inputs)` in `compiler.py`. It applies the default optimizer, attempts scoped GEMM-epilogue fusion, runs on CUDA when available in `device="auto"` mode, and otherwise falls back to the NumPy reference executor. `compile_module(graph)` exposes the generated Triton source, selected tile configuration, and fusion diagnostics without requiring a GPU.

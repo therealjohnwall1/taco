@@ -87,3 +87,27 @@ def _unary(x, op):
 
 def relu(x): return _unary(x, OpType.RELU)
 def gelu(x): return _unary(x, OpType.GELU)
+
+
+class Sequential:
+    """Minimal sequential container for composing Tensor graph layers."""
+
+    def __init__(self, *layers):
+        if not layers:
+            raise ValueError("Sequential requires at least one layer")
+        self.layers = tuple(layers)
+
+    def __call__(self, x):
+        for layer in self.layers:
+            x = layer(x)
+        return x
+
+def linear(x, weight, bias):
+    """Convenience helper for a dense layer: x @ weight + bias."""
+    if not isinstance(bias, Tensor):
+        raise TypeError(f"linear bias must be Tensor, got {type(bias).__name__}")
+    return x @ weight + bias
+
+def ffn_block(x, weight1, bias1, weight2, bias2, activation=gelu):
+    """Dropout-free feed-forward block: Linear -> activation -> Linear."""
+    return linear(activation(linear(x, weight1, bias1)), weight2, bias2)

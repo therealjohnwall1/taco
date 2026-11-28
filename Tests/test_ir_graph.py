@@ -228,3 +228,22 @@ def test_string_representation_includes_ops_and_shapes():
     assert "return" in s
     # Input names and relationships are visible.
     assert "A" in s and "B" in s
+
+
+def test_graph_repr_summarizes_structure():
+    graph = Graph()
+    a = graph.input("A", (2, 3))
+    b = graph.input("B", (3, 4))
+    out = graph.matmul(a, b)
+    graph.set_outputs([out])
+    assert repr(graph) == "Graph(inputs=2, nodes=1, outputs=1)"
+
+
+def test_count_ops_summarizes_node_types():
+    graph = Graph()
+    a = graph.input("A", (2, 3))
+    b = graph.input("B", (3, 4))
+    bias = graph.input("bias", (4,))
+    out = graph.relu(graph.bias_add(graph.matmul(a, b), bias))
+    graph.set_outputs([out])
+    assert graph.count_ops() == {"matmul": 1, "bias_add": 1, "relu": 1}

@@ -454,6 +454,15 @@ class Graph:
         """Alias for reshape (view shares the same Storage object)."""
         return self.reshape(x, new_shape)
 
+
+    def count_ops(self) -> dict[str, int]:
+        """Count graph nodes by operation type for diagnostics."""
+        counts: dict[str, int] = {}
+        for node in self.nodes:
+            key = node.op_type.value
+            counts[key] = counts.get(key, 0) + 1
+        return counts
+
     # -- outputs ----------------------------------------------------------
 
     def set_outputs(self, outputs: list[TensorValue]) -> None:
@@ -465,6 +474,12 @@ class Graph:
         self.outputs = list(outputs)
 
     # -- printing ---------------------------------------------------------
+
+    def __repr__(self) -> str:
+        return (
+            f"Graph(inputs={len(self.inputs)}, nodes={len(self.nodes)}, "
+            f"outputs={len(self.outputs)})"
+        )
 
     def __str__(self) -> str:
         lines: list[str] = []

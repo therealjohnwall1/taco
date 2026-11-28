@@ -2,9 +2,24 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from IR_Definition.ir import OpType, TensorValue
 from KernelGenerate.fusion import GemmEpiloguePlan, match_gemm_epilogue
 from KernelGenerate.tiling import TileConfig, choose_tile_config
+
+
+@dataclass(frozen=True)
+class CodegenOptions:
+    """Small source-generation controls used by tests and debug artifacts."""
+
+    kernel_name: str = "fused_gemm_kernel"
+    emit_metadata: bool = True
+
+    def validate(self) -> "CodegenOptions":
+        if not self.kernel_name.isidentifier():
+            raise ValueError(f"kernel_name must be a valid identifier, got {self.kernel_name!r}")
+        return self
 
 
 def _epilogue_load(
@@ -67,11 +82,13 @@ def _emit_epilogue(plan: GemmEpiloguePlan) -> list[str]:
 def generate_tiled_kernel_source(
     plan: GemmEpiloguePlan,
     config: TileConfig | None = None,
+    options: CodegenOptions | None = None,
 ) -> str:
     """Return Python source for one statically shaped fused GEMM kernel."""
     if config is None:
         config = choose_tile_config(*plan.shape)
     config.validate()
+    options = (options or CodegenOptions()).validate()
 
     m, n, k = plan.shape
     epilogue_params = [f"ep{i}_ptr" for i in range(len(plan.epilogue_inputs))]
@@ -89,6 +106,14 @@ def generate_tiled_kernel_source(
         "    offs_m = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)",
         "    offs_n = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)",
         "    offs_k0 = tl.arange(0, BLOCK_K)",
+    ]
+    if m % config.block_m == 0:
+        body.append("    offs_m = tl.max_contiguous(tl.multiple_of(offs_m, BLOCK_M), BLOCK_M)")
+    if n % config.block_n == 0:
+        body.append("    offs_n = tl.max_contiguous(tl.multiple_of(offs_n, BLOCK_N), BLOCK_N)")
+    if k % config.block_k == 0:
+        body.append("    offs_k0 = tl.max_contiguous(tl.multiple_of(offs_k0, BLOCK_K), BLOCK_K)")
+    body += [
         "    acc = tl.zeros((BLOCK_M, BLOCK_N), dtype=tl.float32)",
         f"    for k0 in range(0, {k}, BLOCK_K):",
         "        offs_k = k0 + offs_k0",
@@ -97,7 +122,6 @@ def generate_tiled_kernel_source(
         f"        a = tl.load(a_ptr + offs_m[:, None] * {k} + offs_k[None, :], mask=a_mask, other=0.0)",
         f"        b = tl.load(b_ptr + offs_k[:, None] * {n} + offs_n[None, :], mask=b_mask, other=0.0)",
         '        acc += tl.dot(a, b, input_precision="ieee")',
-        "",
         f"    out_mask = (offs_m[:, None] < {m}) & (offs_n[None, :] < {n})",
         *epilogue_lines,
         f"    tl.store(out_ptr + offs_m[:, None] * {n} + offs_n[None, :], acc, mask=out_mask)",
@@ -105,15 +129,17 @@ def generate_tiled_kernel_source(
 
     lines = [
         '"""Generated tiled fused GEMM kernel. Do not edit."""',
-        f"# shape: M={m}, N={n}, K={k}",
-        f"# tile: BLOCK_M={config.block_m}, BLOCK_N={config.block_n}, BLOCK_K={config.block_k}, num_warps={config.num_warps}, num_stages={config.num_stages}",
+        *( [
+            f"# shape: M={m}, N={n}, K={k}",
+            f"# tile: BLOCK_M={config.block_m}, BLOCK_N={config.block_n}, BLOCK_K={config.block_k}, num_warps={config.num_warps}, num_stages={config.num_stages}",
+        ] if options.emit_metadata else [] ),
         "",
         "import triton",
         "import triton.language as tl",
         "",
         "",
         "@triton.jit",
-        f"def fused_gemm_kernel({', '.join(params)}, {', '.join(constexprs)}):",
+        f"def {options.kernel_name}({', '.join(params)}, {', '.join(constexprs)}):",
         *body,
         "",
     ]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import linecache
+import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Mapping
@@ -16,7 +17,7 @@ from KernelGenerate.tiling import TileConfig, choose_tile_config
 
 
 _KERNEL_CACHE: OrderedDict[str, tuple[object, object, object]] = OrderedDict()
-_KERNEL_CACHE_LIMIT = 32
+_KERNEL_CACHE_LIMIT = 128
 
 
 def clear_kernel_cache() -> None:
@@ -64,14 +65,19 @@ class FusedGemmKernel:
         self._kernel = None
         self._triton = None
         self._torch = None
+        self.compile_time_ms: float | None = None
+        self._output_buffer = None
+        self.launch_count = 0
 
     def compile(self) -> "FusedGemmKernel":
         if self._kernel is not None:
             return self
+        compile_started = time.perf_counter()
         key = hashlib.sha256(self.source.encode()).hexdigest()
         if key in _KERNEL_CACHE:
             self._kernel, self._torch, self._triton = _KERNEL_CACHE[key]
             _KERNEL_CACHE.move_to_end(key)
+            self.compile_time_ms = (time.perf_counter() - compile_started) * 1e3
             return self
 
         torch, triton = _import_gpu_runtime()
@@ -90,6 +96,7 @@ class FusedGemmKernel:
         _KERNEL_CACHE[key] = (self._kernel, torch, triton)
         if len(_KERNEL_CACHE) > _KERNEL_CACHE_LIMIT:
             _KERNEL_CACHE.popitem(last=False)
+        self.compile_time_ms = (time.perf_counter() - compile_started) * 1e3
         return self
 
     def _prepare_torch_inputs(self, inputs: Mapping[str, object]) -> dict[str, object]:
@@ -123,11 +130,18 @@ class FusedGemmKernel:
         a = prepared[self.plan.lhs.name]
         b = prepared[self.plan.rhs.name]
         epilogues = [prepared[t.name] for t in self.plan.epilogue_inputs]
-        out = torch.empty((m, n), device=a.device, dtype=torch.float32)
+        if (
+            self._output_buffer is None
+            or tuple(self._output_buffer.shape) != (m, n)
+            or self._output_buffer.device != a.device
+        ):
+            self._output_buffer = torch.empty((m, n), device=a.device, dtype=torch.float32)
+        out = self._output_buffer
         grid = (
             triton.cdiv(m, self.config.block_m),
             triton.cdiv(n, self.config.block_n),
         )
+        self.launch_count += 1
         self._kernel[grid](
             a,
             b,

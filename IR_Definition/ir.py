@@ -16,6 +16,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from IR_Definition.validation import DTypeError, ShapeMismatchError
+
 
 class Device(Enum):
     """Logical device where a tensor lives. Metadata only."""
@@ -84,7 +86,7 @@ class OpNode:
 def _validate_dtype(dtype: str) -> str:
     """Only float32 is supported; raise instead of converting."""
     if dtype != _SUPPORTED_DTYPE:
-        raise ValueError(
+        raise DTypeError(
             f"Unsupported dtype {dtype!r}: only 'float32' is supported."
         )
     return dtype
@@ -100,11 +102,11 @@ def _validate_shape(shape: tuple[int, ...] | list[int]) -> tuple[int, ...]:
         )
     for dim in shape:
         if isinstance(dim, bool) or not isinstance(dim, int):
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Shape dimensions must be positive integers, got {shape!r}."
             )
         if dim <= 0:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Shape dimensions must be positive integers, got {shape!r}."
             )
     return shape
@@ -322,11 +324,11 @@ class Graph:
         _validate_dtype(a.dtype)
         _validate_dtype(b.dtype)
         if len(a.shape) != 2 or len(b.shape) != 2:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"MatMul requires rank-2 operands, got {a.shape} and {b.shape}."
             )
         if a.shape[1] != b.shape[0]:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"MatMul inner dimensions mismatch: {a.shape} @ {b.shape} "
                 f"(K={a.shape[1]} != {b.shape[0]})."
             )
@@ -345,15 +347,15 @@ class Graph:
         _validate_dtype(matrix.dtype)
         _validate_dtype(bias.dtype)
         if len(matrix.shape) != 2:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"BiasAdd requires a rank-2 matrix, got {matrix.shape}."
             )
         if len(bias.shape) != 1:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"BiasAdd requires a rank-1 bias, got {bias.shape}."
             )
         if bias.shape[0] != matrix.shape[1]:
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"BiasAdd shape mismatch: matrix {matrix.shape} with bias {bias.shape} "
                 f"(expected bias dim {matrix.shape[1]})."
             )
@@ -371,7 +373,7 @@ class Graph:
         _validate_dtype(x.dtype)
         _validate_dtype(y.dtype)
         if tuple(x.shape) != tuple(y.shape):
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Add requires identical shapes, got {x.shape} and {y.shape}."
             )
         _require_same_device([x, y], "Add")
@@ -388,7 +390,7 @@ class Graph:
         _validate_dtype(x.dtype)
         _validate_dtype(y.dtype)
         if tuple(x.shape) != tuple(y.shape):
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Multiply requires identical shapes, got {x.shape} and {y.shape}."
             )
         _require_same_device([x, y], "Multiply")
@@ -426,7 +428,7 @@ class Graph:
         _validate_dtype(x.dtype)
         clean = _validate_shape(new_shape)
         if _numel(tuple(x.shape)) != _numel(clean):
-            raise ValueError(
+            raise ShapeMismatchError(
                 f"Reshape element count mismatch: {tuple(x.shape)} "
                 f"({_numel(tuple(x.shape))} elements) cannot become "
                 f"{clean} ({_numel(clean)} elements)."
@@ -462,6 +464,108 @@ class Graph:
             key = node.op_type.value
             counts[key] = counts.get(key, 0) + 1
         return counts
+
+
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize graph structure and shapes to a JSON-compatible dictionary."""
+        def tensor_data(t: TensorValue) -> dict[str, Any]:
+            return {
+                "name": t.name,
+                "shape": list(t.shape),
+                "dtype": t.dtype,
+                "device": None if t.storage is None else t.storage.device.value,
+            }
+
+        def attr_data(value: Any) -> Any:
+            if isinstance(value, np.ndarray):
+                return {"shape": list(value.shape), "dtype": str(value.dtype), "value": value.tolist()}
+            if isinstance(value, tuple):
+                return list(value)
+            return value
+
+        return {
+            "inputs": [tensor_data(t) for t in self.inputs],
+            "nodes": [
+                {
+                    "op_type": node.op_type.value,
+                    "inputs": [t.name for t in node.inputs],
+                    "outputs": [tensor_data(t) for t in node.outputs],
+                    "attrs": {key: attr_data(value) for key, value in node.attrs.items()},
+                }
+                for node in self.nodes
+            ],
+            "outputs": [t.name for t in self.outputs],
+        }
+
+
+    def clone(self) -> "Graph":
+        """Deep-copy graph connectivity so optimization need not mutate the original."""
+        cloned = Graph()
+        values: dict[int, TensorValue] = {}
+        for tensor in self.inputs:
+            assert tensor.storage is not None
+            values[id(tensor)] = cloned.input(
+                tensor.name,
+                tuple(tensor.shape),
+                device=tensor.storage.device,
+                dtype=tensor.dtype,
+            )
+        for node in self.topological_sort():
+            inputs = [values[id(t)] for t in node.inputs]
+            if node.op_type == OpType.CONSTANT:
+                values[id(node.outputs[0])] = cloned.constant(
+                    np.array(node.attrs["value"], dtype=np.float32, copy=True),
+                    device=node.outputs[0].storage.device if node.outputs[0].storage else Device.CUDA,
+                    name=node.outputs[0].name,
+                )
+            elif node.op_type == OpType.MATMUL:
+                values[id(node.outputs[0])] = cloned.matmul(inputs[0], inputs[1])
+            elif node.op_type == OpType.BIAS_ADD:
+                values[id(node.outputs[0])] = cloned.bias_add(inputs[0], inputs[1])
+            elif node.op_type == OpType.ADD:
+                values[id(node.outputs[0])] = cloned.add(inputs[0], inputs[1])
+            elif node.op_type == OpType.MULTIPLY:
+                values[id(node.outputs[0])] = cloned.multiply(inputs[0], inputs[1])
+            elif node.op_type == OpType.RELU:
+                values[id(node.outputs[0])] = cloned.relu(inputs[0])
+            elif node.op_type == OpType.GELU:
+                values[id(node.outputs[0])] = cloned.gelu(inputs[0])
+            elif node.op_type == OpType.RESHAPE:
+                values[id(node.outputs[0])] = cloned.reshape(inputs[0], tuple(node.attrs["shape"]))
+            else:
+                raise ValueError(f"Cannot clone unsupported op {node.op_type.value}.")
+        cloned.set_outputs([values[id(t)] for t in self.outputs])
+        return cloned
+
+    def topological_sort(self) -> list[OpNode]:
+        """Return nodes in dependency order and reject malformed cyclic graphs."""
+        nodes = list(self.nodes)
+        node_set = set(map(id, nodes))
+        state: dict[int, int] = {}
+        ordered: list[OpNode] = []
+
+        def visit(node: OpNode) -> None:
+            marker = state.get(id(node), 0)
+            if marker == 1:
+                raise ValueError("Graph contains a cyclic producer dependency.")
+            if marker == 2:
+                return
+            state[id(node)] = 1
+            for value in node.inputs:
+                producer = value.producer
+                if producer is not None and id(producer) in node_set:
+                    visit(producer)
+            state[id(node)] = 2
+            ordered.append(node)
+
+        for node in nodes:
+            visit(node)
+        return ordered
+
+    def validate_acyclic(self) -> None:
+        """Validate the graph invariant required by optimizers and backends."""
+        self.topological_sort()
 
     # -- outputs ----------------------------------------------------------
 

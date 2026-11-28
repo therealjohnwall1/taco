@@ -55,3 +55,46 @@ def test_generated_kernel_header_matches_selected_tile_config():
     src = generate_tiled_kernel_source(plan, config)
     assert "# shape: M=17, N=23, K=31" in src
     assert "# tile: BLOCK_M=32, BLOCK_N=64, BLOCK_K=16, num_warps=4, num_stages=2" in src
+
+
+def test_alignment_hints_only_emit_for_divisible_shapes():
+    divisible = Graph()
+    a = divisible.input("A", (64, 32))
+    b = divisible.input("B", (32, 64))
+    divisible.set_outputs([divisible.matmul(a, b)])
+    src = generate_tiled_kernel_source(match_gemm_epilogue(divisible), TileConfig(32, 32, 16, 4, 2))
+    assert "tl.max_contiguous(tl.multiple_of(offs_m" in src
+    compile(src, "<generated>", "exec")
+
+    irregular = Graph()
+    a = irregular.input("A", (65, 31))
+    b = irregular.input("B", (31, 67))
+    irregular.set_outputs([irregular.matmul(a, b)])
+    src = generate_tiled_kernel_source(match_gemm_epilogue(irregular), TileConfig(32, 32, 16, 4, 2))
+    assert "tl.max_contiguous" not in src
+    compile(src, "<generated>", "exec")
+
+
+def test_standalone_elementwise_kernel_generation():
+    from IR_Definition.ir import OpType
+    from KernelGenerate.elementwise_generate import generate_elementwise_kernel_source
+
+    for op in (OpType.BIAS_ADD, OpType.RELU, OpType.GELU):
+        src = generate_elementwise_kernel_source(op, (8, 16))
+        compile(src, "<elementwise>", "exec")
+        assert "tl.program_id" in src
+    assert "bias_ptr" in generate_elementwise_kernel_source(OpType.BIAS_ADD, (8, 16))
+
+
+def test_codegen_options_customize_name_and_metadata():
+    from KernelGenerate.tiled_generate import CodegenOptions
+
+    plan = match_gemm_epilogue(bias_gelu_graph())
+    src = generate_tiled_kernel_source(
+        plan,
+        TileConfig(32, 64, 16, 4, 2),
+        CodegenOptions(kernel_name="debug_kernel", emit_metadata=False),
+    )
+    assert "def debug_kernel" in src
+    assert "# shape:" not in src
+    compile(src, "<generated>", "exec")

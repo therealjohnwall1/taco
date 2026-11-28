@@ -2,25 +2,50 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from IR_Definition.ir import Graph
 
 from .passes import Pass
 
 
+@dataclass(frozen=True)
+class PassStats:
+    """Observed effect of one pass invocation."""
+
+    pass_name: str
+    iteration: int
+    changed: bool
+    nodes_before: int
+    nodes_after: int
+
+    @property
+    def nodes_removed(self) -> int:
+        return self.nodes_before - self.nodes_after
+
+
 class PassManager:
     def __init__(self, passes: list[Pass] | None = None):
         self.passes: list[Pass] = list(passes) if passes else []
+        self.stats: list[PassStats] = []
 
     def add(self, p: Pass) -> None:
         self.passes.append(p)
 
     def run(self, graph: Graph, max_iter: int = 10) -> bool:
+        if max_iter <= 0:
+            raise ValueError("max_iter must be positive")
         changed_any = False
-        for _ in range(max_iter):
+        self.stats.clear()
+        for iteration in range(max_iter):
             changed = False
             for p in self.passes:
-                if p.run(graph):
-                    changed = True
+                before = len(graph.nodes)
+                pass_changed = p.run(graph)
+                self.stats.append(
+                    PassStats(p.name, iteration, pass_changed, before, len(graph.nodes))
+                )
+                changed |= pass_changed
             changed_any |= changed
             if not changed:
                 break

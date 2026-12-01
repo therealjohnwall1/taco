@@ -1,0 +1,42 @@
+\begin{tabular}{lllrrr}
+\hline
+Workload & Shape & Variant & Time (ms) & Speedup & TFLOP/s \\
+\hline
+matmul & square\_small & torch\_unfused & 0.027 & 1.00 & 0.15 \\
+matmul & square\_small & fused\_shape\_aware & 0.051 & 0.53 & 0.08 \\
+matmul & square\_small & fused\_fixed\_tile & 0.071 & 0.39 & 0.06 \\
+matmul & square\_large & torch\_unfused & 2.221 & 1.00 & 0.97 \\
+matmul & square\_large & fused\_shape\_aware & 1.031 & 2.15 & 2.08 \\
+matmul & square\_large & fused\_fixed\_tile & 1.119 & 1.98 & 1.92 \\
+matmul & tall & torch\_unfused & 0.120 & 1.00 & 1.11 \\
+matmul & tall & fused\_shape\_aware & 0.112 & 1.07 & 1.19 \\
+matmul & tall & fused\_fixed\_tile & 0.138 & 0.87 & 0.97 \\
+matmul\_bias & square\_small & torch\_unfused & 0.044 & 1.00 & 0.10 \\
+matmul\_bias & square\_small & fused\_shape\_aware & 0.050 & 0.87 & 0.08 \\
+matmul\_bias & square\_small & fused\_fixed\_tile & 0.072 & 0.61 & 0.06 \\
+matmul\_bias & square\_large & torch\_unfused & 2.268 & 1.00 & 0.95 \\
+matmul\_bias & square\_large & fused\_shape\_aware & 1.041 & 2.18 & 2.06 \\
+matmul\_bias & square\_large & fused\_fixed\_tile & 1.123 & 2.02 & 1.91 \\
+matmul\_bias & tall & torch\_unfused & 0.141 & 1.00 & 0.95 \\
+matmul\_bias & tall & fused\_shape\_aware & 0.118 & 1.19 & 1.14 \\
+matmul\_bias & tall & fused\_fixed\_tile & 0.140 & 1.00 & 0.96 \\
+matmul\_bias\_relu & square\_small & torch\_unfused & 0.055 & 1.00 & 0.08 \\
+matmul\_bias\_relu & square\_small & fused\_shape\_aware & 0.044 & 1.26 & 0.10 \\
+matmul\_bias\_relu & square\_small & fused\_fixed\_tile & 0.082 & 0.67 & 0.05 \\
+matmul\_bias\_relu & square\_large & torch\_unfused & 2.349 & 1.00 & 0.91 \\
+matmul\_bias\_relu & square\_large & fused\_shape\_aware & 1.028 & 2.29 & 2.09 \\
+matmul\_bias\_relu & square\_large & fused\_fixed\_tile & 1.125 & 2.09 & 1.91 \\
+matmul\_bias\_relu & tall & torch\_unfused & 0.159 & 1.00 & 0.85 \\
+matmul\_bias\_relu & tall & fused\_shape\_aware & 0.110 & 1.45 & 1.22 \\
+matmul\_bias\_relu & tall & fused\_fixed\_tile & 0.139 & 1.14 & 0.96 \\
+matmul\_bias\_gelu & square\_small & torch\_unfused & 0.053 & 1.00 & 0.08 \\
+matmul\_bias\_gelu & square\_small & fused\_shape\_aware & 0.041 & 1.30 & 0.10 \\
+matmul\_bias\_gelu & square\_small & fused\_fixed\_tile & 0.078 & 0.68 & 0.05 \\
+matmul\_bias\_gelu & square\_large & torch\_unfused & 2.155 & 1.00 & 1.00 \\
+matmul\_bias\_gelu & square\_large & fused\_shape\_aware & 1.097 & 1.96 & 1.96 \\
+matmul\_bias\_gelu & square\_large & fused\_fixed\_tile & 1.161 & 1.86 & 1.85 \\
+matmul\_bias\_gelu & tall & torch\_unfused & 0.158 & 1.00 & 0.85 \\
+matmul\_bias\_gelu & tall & fused\_shape\_aware & 0.118 & 1.34 & 1.14 \\
+matmul\_bias\_gelu & tall & fused\_fixed\_tile & 0.155 & 1.02 & 0.86 \\
+\hline
+\end{tabular}

@@ -1,0 +1,8 @@
+{
+  "created_unix": 1796091068.7898905,
+  "git_commit": "228712a",
+  "torch_version": "2.15.0+cu132",
+  "triton_version": "3.9.0",
+  "cuda_version": "13.2",
+  "gpu_name": "NVIDIA GeForce GTX 1650 with Max-Q Design"
+}

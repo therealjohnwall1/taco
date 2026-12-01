@@ -1,0 +1,238 @@
+% Three insertable Beamer frames for CS 152 GPU kernel fusion.
+% Requires \usepackage{tikz} and \usetikzlibrary{calc,arrows.meta} in the main preamble.
+% Designed for a 16:9 Beamer page (the dimensions of the original deck).
+% Insert \input{tiling_frames.tex} immediately after the current slide 8.
+
+% Local palette, matching the original burgundy Beamer deck.
+\definecolor{fusionburgundy}{RGB}{110,15,27}
+\definecolor{fusionfooter}{RGB}{163,0,0}
+\definecolor{fusiontext}{RGB}{51,51,51}
+\definecolor{fusionmuted}{RGB}{99,105,111}
+\definecolor{fusionborder}{RGB}{198,199,202}
+\definecolor{fusiongray}{RGB}{247,247,247}
+\definecolor{fusionlight}{RGB}{248,248,248}
+\definecolor{fusionpaleburgundy}{RGB}{250,225,229}
+\definecolor{fusionred}{RGB}{178,24,43}
+\definecolor{fusioncharcoal}{RGB}{77,77,77}
+\definecolor{fusiontilegray}{RGB}{229,229,229}
+\definecolor{fusiontilered}{RGB}{239,184,191}
+\definecolor{fusiontilewarmgray}{RGB}{214,214,214}
+
+% FRAME 1: Matrix multiplication's fundamental row/column relationship.
+\begin{frame}{How matrix multiplication produces one output element}
+\begin{tikzpicture}[remember picture,overlay,x=1cm,y=1cm,>=Stealth]\begin{scope}[shift={(current page.south west)}]
+  \node[anchor=west,font=\normalsize,text=fusiontext] at (0.65,7.43)
+    {A row of $A$ and a column of $B$ determine one element of $C$.};
+
+  \node[font=\large\bfseries,text=fusionburgundy] at (2.55,6.72) {$A_{4\times6}$};
+  \node[font=\large\bfseries,text=fusioncharcoal] at (7.25,6.72) {$B_{6\times8}$};
+  \node[font=\large\bfseries,text=fusionburgundy] at (13.04,6.72) {$C_{4\times8}$};
+  \node[font=\Large,text=fusiontext] at (4.67,4.89) {$\times$};
+  \node[font=\Large,text=fusiontext] at (10.22,4.89) {$=$};
+
+  % A: 4 x 6; highlight row 0.
+  \foreach \r in {0,...,3} {
+    \foreach \c in {0,...,5} {
+      \ifnum\r=0
+        \def\currentcell{fusionpaleburgundy}
+      \else
+        \def\currentcell{fusiongray}
+      \fi
+      \filldraw[fill=\currentcell,draw=fusionborder,line width=0.4pt]
+        ({1.05+\c*0.50},{5.96-\r*0.50}) rectangle ({1.55+\c*0.50},{6.46-\r*0.50});
+    }
+  }
+  \draw[fusionburgundy,line width=2.0pt,rounded corners=1pt]
+    (1.05,5.96) rectangle (4.05,6.46);
+
+  % B: 6 x 8; highlight column 2.
+  \foreach \r in {0,...,5} {
+    \foreach \c in {0,...,7} {
+      \ifnum\c=2
+        \def\currentcell{fusiontilegray}
+      \else
+        \def\currentcell{fusiongray}
+      \fi
+      \filldraw[fill=\currentcell,draw=fusionborder,line width=0.4pt]
+        ({5.48+\c*0.44},{5.44-\r*0.44}) rectangle ({5.92+\c*0.44},{5.88-\r*0.44});
+    }
+  }
+  \draw[fusioncharcoal,line width=2pt,rounded corners=1pt]
+    ({5.48+2*0.44},{5.44-5*0.44}) rectangle ({5.92+2*0.44},5.88);
+
+  % C: 4 x 8; highlight first row and third column's intersection.
+  \foreach \r in {0,...,3} {
+    \foreach \c in {0,...,7} {
+      \ifnum\r=0
+        \ifnum\c=2
+          \def\currentcell{fusionred}
+        \else
+          \def\currentcell{fusiongray}
+        \fi
+      \else
+        \def\currentcell{fusiongray}
+      \fi
+      \filldraw[fill=\currentcell,draw=fusionborder,line width=0.4pt]
+        ({11.14+\c*0.46},{5.90-\r*0.46}) rectangle ({11.60+\c*0.46},{6.36-\r*0.46});
+    }
+  }
+  \draw[fusionburgundy,line width=2pt] ({11.14+2*0.46},5.90) rectangle ({11.60+2*0.46},6.36);
+
+  % Highlight labels.
+  \node[font=\scriptsize,text=fusionburgundy] at (2.55,3.47) {Select row $i=0$};
+  \node[font=\scriptsize,text=fusioncharcoal] at (7.25,2.79) {Select column $j=2$};
+  \node[font=\scriptsize,text=fusionburgundy] at (13.05,3.51) {Compute $C_{0,2}$};
+
+  % Mathematical takeaway band.
+  \filldraw[fill=fusionlight,draw=fusionborder,rounded corners=3pt,line width=0.55pt]
+    (0.69,1.10) rectangle (15.31,2.36);
+  \node[anchor=west,font=\small\bfseries,text=fusiontext] at (1.08,2.05) {One output value = one dot product across the full $K$ dimension};
+  \node[anchor=west,font=\large,text=fusionburgundy] at (1.08,1.49)
+    {$C_{0,2}=\sum_{k=0}^{5}A_{0,k}B_{k,2}$};
+  \node[anchor=west,font=\small,text=fusiontext] at (7.65,1.49) {$K=6$: six multiply-and-add terms};
+  \node[anchor=west,font=\scriptsize,text=fusionmuted] at (0.72,0.69)
+    {This same operation is repeated for every output cell.};
+\end{scope}\end{tikzpicture}
+\end{frame}
+
+% FRAME 2: Tiling C along M and N with big, clearly separated output tiles.
+\begin{frame}{Divide the output into independent tiles}
+\begin{tikzpicture}[remember picture,overlay,x=1cm,y=1cm,>=Stealth]\begin{scope}[shift={(current page.south west)}]
+  \node[anchor=west,font=\normalsize,text=fusiontext] at (0.65,7.48)
+    {$A_{4\times6}\times B_{6\times8}=C_{4\times8}$ \hspace{0.36cm} Choose $B_M=2$, $B_N=4$.};
+
+  % Four quadrants of C, each 2x4, colored just enough to see tiles.
+  \foreach \r in {0,...,3} {
+    \foreach \c in {0,...,7} {
+      \ifnum\r<2
+        \ifnum\c<4
+          \def\currentcell{fusionpaleburgundy}
+        \else
+          \def\currentcell{fusiontilegray}
+        \fi
+      \else
+        \ifnum\c<4
+          \def\currentcell{fusiontilered}
+        \else
+          \def\currentcell{fusiontilewarmgray}
+        \fi
+      \fi
+      \filldraw[fill=\currentcell,draw=fusionborder,line width=0.55pt]
+        ({4.78+\c*0.79},{5.50-\r*0.79}) rectangle ({5.57+\c*0.79},{6.29-\r*0.79});
+    }
+  }
+  \draw[fusionburgundy,line width=2.5pt] (4.78,3.13) rectangle (11.10,6.29);
+  \draw[fusionburgundy,line width=2.4pt] ({4.78+4*0.79},3.13) -- ({4.78+4*0.79},6.29);
+  \draw[fusionburgundy,line width=2.4pt] (4.78,{6.29-2*0.79}) -- (11.10,{6.29-2*0.79});
+
+  % Tile labels, centered in each quadrant.
+  \node[font=\bfseries\small,text=fusionburgundy,fill=white,fill opacity=0.88,text opacity=1,rounded corners=1pt,inner sep=4pt]
+    at (6.36,5.51) {Tile $(0,0)$};
+  \node[font=\bfseries\small,text=fusioncharcoal,fill=white,fill opacity=0.88,text opacity=1,rounded corners=1pt,inner sep=4pt]
+    at (9.52,5.51) {Tile $(0,1)$};
+  \node[font=\bfseries\small,text=fusionburgundy,fill=white,fill opacity=0.88,text opacity=1,rounded corners=1pt,inner sep=4pt]
+    at (6.36,3.91) {Tile $(1,0)$};
+  \node[font=\bfseries\small,text=fusioncharcoal,fill=white,fill opacity=0.88,text opacity=1,rounded corners=1pt,inner sep=4pt]
+    at (9.52,3.91) {Tile $(1,1)$};
+
+  % Measurement leaders.
+  \draw[fusioncharcoal,very thick,{Stealth[length=2.8mm]}-{Stealth[length=2.8mm]}]
+    (4.78,6.71) -- (7.94,6.71);
+  \node[font=\small,text=fusioncharcoal,fill=white,inner sep=2pt] at (6.36,6.71) {$B_N=4$ columns};
+  \draw[fusionburgundy,very thick,{Stealth[length=2.8mm]}-{Stealth[length=2.8mm]}]
+    (4.30,6.29) -- (4.30,4.71);
+  \node[font=\small,text=fusionburgundy,rotate=90,fill=white,inner sep=2pt]
+    at (4.30,5.50) {$B_M=2$ rows};
+
+  % Shape annotations aligned with graph.
+  \node[anchor=west,font=\small\bfseries,text=fusiontext] at (0.69,5.80) {Output C};
+  \node[anchor=west,font=\small,text=fusionmuted] at (0.69,5.37) {$M=4$ rows};
+  \node[anchor=west,font=\small,text=fusionmuted] at (0.69,4.98) {$N=8$ columns};
+  \node[anchor=west,font=\small\bfseries,text=fusiontext] at (11.55,5.80) {Each tile};
+  \node[anchor=west,font=\small,text=fusionmuted] at (11.55,5.37) {covers $2\times4$};
+  \node[anchor=west,font=\small,text=fusionmuted] at (11.55,4.98) {output values};
+
+  \filldraw[fill=fusionlight,draw=fusionborder,rounded corners=3pt,line width=0.55pt]
+    (0.69,1.14) rectangle (15.31,2.45);
+  \node[font=\small\bfseries,text=fusiontext] at (8.00,2.12)
+    {GPU launch grid = $\lceil M/B_M\rceil\times\lceil N/B_N\rceil=2\times2=4$ programs};
+  \node[font=\small,text=fusionmuted] at (8.00,1.63)
+    {The four output tiles can be computed independently; $B_K$ handles work \emph{inside} each tile.};
+\end{scope}\end{tikzpicture}
+\end{frame}
+
+% FRAME 3: Divide K into separate accumulation chunks; fuse post-ops.
+\begin{frame}{Inside one tile: process $K$, then fuse the epilogue}
+\begin{tikzpicture}[remember picture,overlay,x=1cm,y=1cm,>=Stealth]\begin{scope}[shift={(current page.south west)}]
+  \node[anchor=west,font=\normalsize,text=fusiontext] at (0.65,7.53)
+    {For a $2\times4$ output tile, $K=6$ and $B_K=2$ mean \textbf{three} accumulation steps.};
+
+  % Repeated K-step panels.
+  \foreach \step/\low/\high/\xx in {1/0/1/0.63,2/2/3/5.72,3/4/5/10.81} {
+    \filldraw[fill=fusionlight,draw=fusionborder,line width=0.7pt,rounded corners=3pt]
+      (\xx,4.52) rectangle ({\xx+4.56},7.05);
+    \node[font=\small\bfseries,text=fusionburgundy] at ({\xx+2.28},6.72)
+      {Step \step: $k=\low,\ldots,\high$};
+    \node[font=\scriptsize,text=fusionmuted] at ({\xx+2.28},4.82)
+      {One partial $2\times4$ result};
+    % A slice 2x2
+    \foreach \r in {0,1} {
+      \foreach \c in {0,1} {
+        \filldraw[fill=fusionpaleburgundy,draw=fusionborder,line width=0.5pt]
+          ({\xx+0.19+\c*0.38},{5.67-\r*0.38}) rectangle
+          ({\xx+0.57+\c*0.38},{6.05-\r*0.38});
+      }
+    }
+    % B slice 2x4
+    \foreach \r in {0,1} {
+      \foreach \c in {0,...,3} {
+        \filldraw[fill=fusiontilegray,draw=fusionborder,line width=0.5pt]
+          ({\xx+1.40+\c*0.31},{5.71-\r*0.31}) rectangle
+          ({\xx+1.71+\c*0.31},{6.02-\r*0.31});
+      }
+    }
+    % partial C 2x4
+    \foreach \r in {0,1} {
+      \foreach \c in {0,...,3} {
+        \filldraw[fill=fusiontilered,draw=fusionborder,line width=0.5pt]
+          ({\xx+3.03+\c*0.31},{5.71-\r*0.31}) rectangle
+          ({\xx+3.34+\c*0.31},{6.02-\r*0.31});
+      }
+    }
+    \node[font=\large,text=fusiontext] at ({\xx+1.15},5.67) {$\times$};
+    \node[font=\Large,text=fusiontext] at ({\xx+2.80},5.67) {$\to$};
+    \draw[-{Stealth[length=2.5mm]},fusionburgundy,line width=1.25pt]
+      ({\xx+2.28},4.48) -- ({\xx+2.28},4.14);
+  }
+
+  % Accumulate the 3 partials and explicitly mark registers.
+  \filldraw[fill=fusionpaleburgundy,draw=fusionburgundy,line width=0.9pt,rounded corners=3pt]
+    (2.35,2.98) rectangle (13.65,4.03);
+  \node[font=\normalsize\bfseries,text=fusionburgundy] at (8.00,3.67)
+    {Accumulator $\mathrel{+}=$ each partial $K$ tile};
+  \node[font=\small,text=fusiontext] at (8.00,3.27)
+    {Accumulate the $2\times4$ tile in registers; no intermediate global-memory stores.};
+
+  % Fused epilogue path.
+  \draw[-{Stealth[length=3mm]},fusionburgundy,line width=1.4pt] (2.43,2.95) -- (2.43,2.48);
+  \filldraw[fill=fusionlight,draw=fusionborder,rounded corners=3pt]
+    (0.78,1.25) rectangle (4.08,2.38);
+  \node[font=\bfseries,text=fusiontext] at (2.43,1.89) {Accumulator};
+  \node[font=\scriptsize,text=fusionmuted] at (2.43,1.54) {GEMM result in registers};
+  \draw[-{Stealth[length=3mm]},fusionburgundy,line width=1.5pt] (4.12,1.82) -- (4.79,1.82);
+  \filldraw[fill=fusiontilegray,draw=fusionborder,rounded corners=3pt]
+    (4.85,1.25) rectangle (7.45,2.38);
+  \node[font=\bfseries,text=fusiontext] at (6.15,1.89) {Add bias};
+  \draw[-{Stealth[length=3mm]},fusionburgundy,line width=1.5pt] (7.50,1.82) -- (8.17,1.82);
+  \filldraw[fill=fusiontilegray,draw=fusionborder,rounded corners=3pt]
+    (8.23,1.25) rectangle (10.83,2.38);
+  \node[font=\bfseries,text=fusiontext] at (9.53,1.89) {Apply GELU};
+  \draw[-{Stealth[length=3mm]},fusionburgundy,line width=1.5pt] (10.88,1.82) -- (11.55,1.82);
+  \filldraw[fill=fusiontilewarmgray,draw=fusioncharcoal,rounded corners=3pt,line width=0.9pt]
+    (11.61,1.25) rectangle (15.25,2.38);
+  \node[font=\bfseries,text=fusioncharcoal] at (13.43,1.98) {One final store};
+  \node[font=\scriptsize,text=fusionmuted] at (13.43,1.56) {global GPU memory};
+  \node[anchor=west,font=\scriptsize,text=fusionmuted] at (0.73,0.70)
+    {The real Triton kernel loops over $K$; the three cards show successive iterations of that loop.};
+\end{scope}\end{tikzpicture}
+\end{frame}

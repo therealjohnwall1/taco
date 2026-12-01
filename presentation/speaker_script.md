@@ -1,6 +1,6 @@
 # Two-Presenter Script
 
-**Presentation length target:** 10–12 minutes plus questions  
+**Presentation length target:** 12–14 minutes plus questions  
 **Presenter split:** Sriram introduces the problem and compiler design; Andy explains evaluation, results, limitations, and conclusions. If the time limit is shorter, keep the same split and compress the marked optional sentences.
 
 ---
@@ -93,11 +93,47 @@ The tile selector uses the matrix dimensions \(M\), \(N\), and \(K\) to choose p
 
 The generated kernel accumulates the GEMM in registers over a K loop. Boundary loads and stores are masked so non-divisible dimensions remain correct. The epilogue is applied to the accumulator before the final store. The runtime validates FP32 CUDA inputs, caches compiled kernels by generated-source hash, records compilation latency and launch counts, and reuses output buffers across repeated executions.
 
-**Transition:** I will hand off to Andy, who will explain how we tested whether this design actually works and whether it is fast.
+**Transition:** Before moving on, it helps to visualize what these tile parameters actually mean.
 
 ---
 
-## Slide 9 — Evaluation setup
+## Slide 9 — How matrix multiplication produces one output element
+
+**Speaker: Sriram — 50 seconds**
+
+Before discussing tiles, it is important to be precise about the GEMM itself. One output element \(C_{i,j}\) is the dot product of row \(i\) of \(A\) with column \(j\) of \(B\). In the example on the slide, the first row of \(A\) and the third column of \(B\) produce \(C_{0,2}\) by summing six multiply-and-add terms.
+
+That full reduction dimension is \(K\). This matters because every output element requires reading across the same \(K\) dimension, and a tiled GPU kernel has to organize those reads so that data can be reused instead of repeatedly fetched from global memory.
+
+**Transition:** Once we understand one output element, the next question is how thousands or millions of output elements are divided across GPU threads.
+
+---
+
+## Slide 10 — Divide the output into independent tiles
+
+**Speaker: Sriram — 55 seconds**
+
+A tiled GEMM groups output elements into blocks. In this small example, \(M=4\), \(N=8\), \(B_M=2\), and \(B_N=4\), so the output is divided into four \(2\times4\) tiles. Each tile can be computed independently in the sense that it owns a distinct rectangular region of the output, even though tiles may share input rows or columns.
+
+The launch grid comes directly from ceiling division: \(\lceil M/B_M\rceil\) by \(\lceil N/B_N\rceil\), which is two by two here. Larger tiles mean fewer programs and more reuse per program; smaller tiles mean more parallelism but potentially less reuse. That tradeoff is why tile shape matters.
+
+**Transition:** The remaining piece of the tiling decision is how much of the reduction dimension each iteration handles.
+
+---
+
+## Slide 11 — Inside one tile: process K, then fuse the epilogue
+
+**Speaker: Sriram — 65 seconds**
+
+Inside one output tile, the kernel iterates over \(K\) in chunks of size \(B_K\). In the example, \(K=6\) and \(B_K=2\), so there are three accumulation steps. Each step multiplies one slice of \(A\) by one slice of \(B\) and adds the partial result into the tile accumulator.
+
+The key performance point is that this accumulator stays in registers while the kernel is running. After the K loop finishes, the fused kernel applies the bias and activation directly to that accumulator and only then writes the final output to global memory. This is the concrete mechanism behind kernel fusion: no unfused GEMM output is written just so the next kernel can read it back.
+
+**Transition:** That completes the implementation side, so I will hand off to Andy to explain how we tested whether this design actually works and whether it is fast.
+
+---
+
+## Slide 12 — Evaluation setup
 
 **Speaker: Andy — 60 seconds**
 
@@ -109,7 +145,7 @@ For every workload-shape pair, we compare PyTorch unfused eager execution, fused
 
 ---
 
-## Slide 10 — Correctness: every benchmark row passed
+## Slide 13 — Correctness: every benchmark row passed
 
 **Speaker: Andy — 45 seconds**
 
@@ -121,7 +157,7 @@ The bars are so small because the differences are ordinary floating-point reduct
 
 ---
 
-## Slide 11 — Fusion structurally reduces kernel launches
+## Slide 14 — Fusion structurally reduces kernel launches
 
 **Speaker: Andy — 35 seconds**
 
@@ -133,7 +169,7 @@ This is independent confirmation that the fusion matcher and generated kernel ar
 
 ---
 
-## Slide 12 — Speedup grows with epilogue work
+## Slide 15 — Speedup grows with epilogue work
 
 **Speaker: Andy — 75 seconds**
 
@@ -147,7 +183,7 @@ The fixed-tile baseline is sometimes competitive and even better for pure MatMul
 
 ---
 
-## Slide 13 — Shape matters: speedup is workload- and shape-dependent
+## Slide 16 — Shape matters: speedup is workload- and shape-dependent
 
 **Speaker: Andy — 75 seconds**
 
@@ -159,7 +195,7 @@ At the same time, there are cells below \(1.0\times\). Pure MatMul on tall matri
 
 ---
 
-## Slide 14 — Case study: wide MatMul+Bias+GELU
+## Slide 17 — Case study: wide MatMul+Bias+GELU
 
 **Speaker: Andy — 45 seconds**
 
@@ -171,7 +207,7 @@ This is the clearest demonstration of the compiler opportunity: the unfused impl
 
 ---
 
-## Slide 15 — The negative results matter too
+## Slide 18 — The negative results matter too
 
 **Speaker: Andy — 65 seconds**
 
@@ -183,7 +219,7 @@ Several matrices are also small enough that measurements are in the sub-millisec
 
 ---
 
-## Slide 16 — Limitations and future work
+## Slide 19 — Limitations and future work
 
 **Speaker: Andy — 55 seconds**
 
@@ -195,7 +231,7 @@ The natural next step is empirical autotuning: generate several legal tile confi
 
 ---
 
-## Slide 17 — Conclusions
+## Slide 20 — Conclusions
 
 **Speaker: Andy — 55 seconds**
 
@@ -203,39 +239,25 @@ In conclusion, we built a complete pipeline from a Python DSL through graph IR, 
 
 Performance was strongest where the compiler hypothesis predicted it would be: epilogue-heavy workloads. Shape-aware fusion reached a \(1.83\times\) geometric-mean speedup on MatMul plus bias plus GELU and a \(4.95\times\) best-case speedup. Just as importantly, the negative results identify exactly what the next compiler optimization should be: empirical autotuning and better GEMM scheduling.
 
-**Transition:** We will finish with the reproduction path and demo commands.
+**Transition:** We will finish by opening the floor for questions.
 
 ---
 
-## Slide 18 — Reproducibility and live demo path
+## Slide 21 — Questions?
 
-**Speaker: Andy — 40 seconds**
+**Speaker: Andy — 20 seconds**
 
-The repository contains the test suite, GitHub Actions CI, raw CSV and JSON benchmark measurements, Markdown and LaTeX tables, metadata, plots, the NeurIPS-style report source, and these Beamer slides.
-
-For a live demo, the safest path is first to run the CPU test suite, then run the compile demo, and finally run a quick GPU benchmark if the demo machine has CUDA available. If the GPU demo cannot run live, the committed results and plots are already reproducible artifacts from the verified RTX run.
-
-Thank you. We are happy to take questions.
+Thank you for listening. The main takeaway is that fusion helps most when there is real epilogue work whose launches and memory traffic can be eliminated. We are happy to take questions.
 
 ---
 
-# Live demo script — optional if time permits
+## Slide 22 — References
 
-**Presenter:** either Sriram or Andy, depending on who is driving the laptop.
+**Speaker: neither presenter — backup slide**
 
-```bash
-python -m pytest -q
-python examples/compile_demo.py --device cpu
-python -m benchmarks.run_benchmarks --quick --output-dir demo_results
-python -m benchmarks.plot_benchmarks --input demo_results/benchmark_results.csv --output-dir demo_results
-```
+Do not present this slide unless the professor asks about sources or implementation inspiration. It remains available after the Questions slide as a reference/appendix slide.
 
-**What to say during the demo:**
-
-1. “The test suite verifies the compiler without needing a GPU.”
-2. “The demo prints the compiler backend, output shape, selected tile configuration, and pipeline trace.”
-3. “The benchmark harness writes raw CSV/JSON, a Markdown table, a LaTeX table, metadata, and plots.”
-4. “If CUDA is unavailable in the classroom, the committed `results/` directory is the verified RTX artifact set.”
+---
 
 # Questions we should be ready to answer
 

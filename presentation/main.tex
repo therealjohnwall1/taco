@@ -306,26 +306,37 @@
   \end{enumerate}
 \end{frame}
 
-\begin{frame}{Reproducibility and live demo path}
+\begin{frame}{Questions?}
+  \vfill
+  \centering
+  {\Huge\bfseries Questions?}\par\vspace{18pt}
+  {\large Thank you for listening.}\par\vspace{12pt}
+  \small Repository: \texttt{github.com/therealjohnwall1/CS152FinalProject}\par\vspace{20pt}
+  \begin{block}{Key takeaway}
+    \centering Fusion helps most when real epilogue launches and memory traffic can be eliminated.
+  \end{block}
+  \vfill
+\end{frame}
+
+\begin{frame}{References}
+  \scriptsize
   \begin{columns}[T]
-    \column{.52\textwidth}
-    \textbf{Repository artifacts}
-    \begin{itemize}
-      \item 138-test CPU suite plus GitHub Actions;
-      \item verified CSV/JSON/Markdown/LaTeX results;
-      \item benchmark plots and metadata;
-      \item report and presentation LaTeX sources.
-    \end{itemize}
-    \column{.44\textwidth}
-    \textbf{Demo commands}
-    \begin{itemize}
-      \item \texttt{python -m pytest -q}
-      \item \texttt{python examples/compile\_demo.py --device cpu}
-      \item \texttt{python -m benchmarks.run\_benchmarks --quick}
-    \end{itemize}
+    \column{.49\textwidth}
+    \begin{enumerate}
+      \item Philippe Tillet, Hsiang-Tsung Kung, and David Cox. ``Triton: An intermediate language and compiler for tiled neural network computations.'' \emph{MAPL}, 2019.
+      \item Adam Paszke et al. ``PyTorch: An imperative style, high-performance deep learning library.'' \emph{NeurIPS}, 2019.
+      \item Jason Ansel et al. ``PyTorch 2: Faster machine learning through dynamic Python bytecode transformation and graph compilation.'' \emph{ASPLOS}, 2024.
+      \item Kazushige Goto and Robert A. van de Geijn. ``Anatomy of high-performance matrix multiplication.'' \emph{ACM TOMS}, 2008.
+    \end{enumerate}
+    \column{.49\textwidth}
+    \begin{enumerate}
+      \setcounter{enumi}{4}
+      \item Tianqi Chen et al. ``TVM: An automated end-to-end optimizing compiler for deep learning.'' \emph{OSDI}, 2018.
+      \item Jonathan Ragan-Kelley et al. ``Halide: A language and compiler for optimizing parallelism, locality, and recomputation in image processing pipelines.'' \emph{PLDI}, 2013.
+      \item Chris Leary and Todd Wang. ``XLA: TensorFlow, compiled.'' TensorFlow Dev Summit, 2017.
+      \item Mart\'in Abadi et al. ``TensorFlow: A system for large-scale machine learning.'' \emph{OSDI}, 2016.
+    \end{enumerate}
   \end{columns}
-  \vspace{12pt}
-  \centering\Large Questions?
 \end{frame}
 
 \end{document}
